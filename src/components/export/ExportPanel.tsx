@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
 import { useCVStore } from '../../store/cvStore';
-import { saveAs } from 'file-saver';
-import { Document, Packer, Paragraph, HeadingLevel, AlignmentType } from 'docx';
 import {
     FileText, Image as ImageIcon, Printer, FileDown, ArrowRight,
     HardDrive, CheckCircle2, AlertCircle, RefreshCw
 } from 'lucide-react';
 import CVRenderer from '../../renderer/CVRenderer';
 import { captureCVElement, exportCVToPDF } from '../../utils/exportPdf';
+import { exportCVToDocx } from '../../utils/exportDocx';
 import {
     connectGoogleDrive,
     getDriveConfig,
@@ -17,7 +16,7 @@ import {
 } from '../../utils/googleDrive';
 
 const ExportPanel: React.FC = () => {
-    const { cvData, templates, currentTemplateId, pagesCount, saveProfile, setActiveTab } = useCVStore();
+    const { cvData, templates, currentTemplateId, pagesCount, fontSizeModifier, saveProfile, setActiveTab } = useCVStore();
     const activeTemplate = templates.find((t) => t.id === currentTemplateId) || templates[0];
     const [downloading, setDownloading] = useState(false);
     const [syncingDrive, setSyncingDrive] = useState(false);
@@ -93,73 +92,16 @@ const ExportPanel: React.FC = () => {
     };
 
     const handleExportDocx = async () => {
-        // Generate editable DOCX
-        const personal = cvData.personal;
-
-        const children = [
-            new Paragraph({
-                text: personal.name || 'YOUR NAME',
-                heading: HeadingLevel.HEADING_1,
-                alignment: AlignmentType.CENTER,
-            }),
-            new Paragraph({
-                text: personal.profession || 'Profession',
-                alignment: AlignmentType.CENTER,
-            }),
-            new Paragraph({
-                text: `${personal.email} | ${personal.phone} | ${personal.address}`,
-                alignment: AlignmentType.CENTER,
-            }),
-            new Paragraph({ text: '' }), // spacer
-        ];
-
-        if (cvData.careerObjective) {
-            children.push(
-                new Paragraph({ text: 'CAREER OBJECTIVE', heading: HeadingLevel.HEADING_2 }),
-                new Paragraph({ text: cvData.careerObjective })
-            );
+        setDownloading(true);
+        try {
+            await exportCVToDocx(cvData, activeTemplate, pagesCount, fontSizeModifier);
+            await autoSaveToDrive('DOCX');
+        } catch (e) {
+            console.error('DOCX Generation failed:', e);
+            showStatus('Word ফাইল তৈরি করতে সমস্যা হয়েছে।', 'error');
+        } finally {
+            setDownloading(false);
         }
-
-        if (cvData.experience.length > 0) {
-            children.push(new Paragraph({ text: 'WORK EXPERIENCE', heading: HeadingLevel.HEADING_2 }));
-            cvData.experience.forEach((exp) => {
-                children.push(
-                    new Paragraph({
-                        text: `${exp.title} - ${exp.company} (${exp.duration})`,
-                        heading: HeadingLevel.HEADING_3,
-                    })
-                );
-                exp.responsibilities.forEach((resp) => {
-                    children.push(new Paragraph({ text: `• ${resp}` }));
-                });
-            });
-        }
-
-        if (cvData.education.length > 0) {
-            children.push(new Paragraph({ text: 'EDUCATION', heading: HeadingLevel.HEADING_2 }));
-            cvData.education.forEach((edu) => {
-                children.push(
-                    new Paragraph({
-                        text: `${edu.degree} (${edu.passingYear})`,
-                        heading: HeadingLevel.HEADING_3,
-                    }),
-                    new Paragraph({ text: `${edu.institution} | GPA: ${edu.result}` })
-                );
-            });
-        }
-
-        const doc = new Document({
-            sections: [
-                {
-                    properties: {},
-                    children,
-                },
-            ],
-        });
-
-        const blob = await Packer.toBlob(doc);
-        saveAs(blob, `${personal.name.replace(/\s+/g, '_') || 'CV'}.docx`);
-        await autoSaveToDrive('DOCX');
     };
 
     const handlePrint = async () => {
