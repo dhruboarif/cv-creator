@@ -12,6 +12,7 @@ import {
     connectGoogleDrive,
     getDriveConfig,
     isDriveConnected,
+    subscribeDriveStatus,
     syncProfileAfterExport,
 } from '../../utils/googleDrive';
 
@@ -23,6 +24,12 @@ const ExportPanel: React.FC = () => {
     const [driveConnected, setDriveConnected] = useState(() => isDriveConnected());
     const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
     const driveCfg = getDriveConfig();
+
+    React.useEffect(() => {
+        return subscribeDriveStatus(() => {
+            setDriveConnected(isDriveConnected());
+        });
+    }, []);
 
     const showStatus = (text: string, type: 'success' | 'error' = 'success') => {
         setStatusMsg({ text, type });

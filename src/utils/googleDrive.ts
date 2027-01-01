@@ -8,6 +8,8 @@ const LS_FOLDER_NAME = 'cv_gdrive_folder_name';
 const LS_FOLDER_ID = 'cv_gdrive_folder_id';
 const LS_AUTO_SYNC = 'cv_gdrive_auto_sync';
 const LS_USER_EMAIL = 'cv_gdrive_user_email';
+const LS_TOKEN = 'cv_gdrive_token';
+const LS_TOKEN_EXP = 'cv_gdrive_token_exp';
 
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
@@ -41,10 +43,73 @@ declare global {
     }
 }
 
-// In-memory OAuth access token (never persist raw access tokens to localStorage)
+// Short-lived OAuth access token (~1 hr, narrow drive.file scope) persisted so
+// browser refresh / reopen auto-syncs seamlessly until Google expires the token.
 let accessToken: string | null = null;
 let tokenExpiresAt = 0;
 let gisScriptPromise: Promise<void> | null = null;
+
+type DriveListener = () => void;
+const driveListeners = new Set<DriveListener>();
+function notifyDriveListeners(): void {
+    driveListeners.forEach((fn) => {
+        try {
+            fn();
+        } catch {
+            // ignore listener error
+        }
+    });
+}
+
+export function subscribeDriveStatus(listener: DriveListener): () => void {
+    driveListeners.add(listener);
+    return () => {
+        driveListeners.delete(listener);
+    };
+}
+
+function hydrateTokenFromStorage(): void {
+    try {
+        const storedToken = localStorage.getItem(LS_TOKEN);
+        const storedExp = Number(localStorage.getItem(LS_TOKEN_EXP) || '0');
+        if (storedToken && storedExp > Date.now() + 15_000) {
+            accessToken = storedToken;
+            tokenExpiresAt = storedExp;
+        } else if (storedToken || storedExp) {
+            localStorage.removeItem(LS_TOKEN);
+            localStorage.removeItem(LS_TOKEN_EXP);
+        }
+    } catch {
+        // ignore storage errors
+    }
+}
+
+function persistToken(token: string, expiresInSec: number): void {
+    accessToken = token;
+    tokenExpiresAt = Date.now() + expiresInSec * 1000;
+    try {
+        localStorage.setItem(LS_TOKEN, token);
+        localStorage.setItem(LS_TOKEN_EXP, String(tokenExpiresAt));
+    } catch {
+        // ignore storage errors
+    }
+    notifyDriveListeners();
+}
+
+function clearToken(): void {
+    accessToken = null;
+    tokenExpiresAt = 0;
+    try {
+        localStorage.removeItem(LS_TOKEN);
+        localStorage.removeItem(LS_TOKEN_EXP);
+    } catch {
+        // ignore storage errors
+    }
+    notifyDriveListeners();
+}
+
+// Restore unexpired token immediately on module load
+hydrateTokenFromStorage();
 
 export interface DriveConfig {
     clientId: string;
@@ -80,7 +145,14 @@ export function saveDriveConfig(partial: Partial<DriveConfig>): void {
 }
 
 export function isDriveConnected(): boolean {
-    return Boolean(accessToken && Date.now() < tokenExpiresAt - 15_000);
+    if (!accessToken) {
+        hydrateTokenFromStorage();
+    }
+    if (accessToken && Date.now() >= tokenExpiresAt - 15_000) {
+        clearToken();
+        return false;
+    }
+    return Boolean(accessToken);
 }
 
 export function getDriveFolderUrl(folderId?: string): string {
@@ -169,8 +241,7 @@ async function driveFetch(url: string, init: RequestInit = {}): Promise<Response
     headers.set('Authorization', `Bearer ${accessToken}`);
     const res = await fetch(url, { ...init, headers });
     if (res.status === 401) {
-        accessToken = null;
-        tokenExpiresAt = 0;
+        clearToken();
         throw new Error('Google Drive সেশনের মেয়াদ শেষ হয়েছে। আবার Connect করুন।');
     }
     return res;
@@ -227,9 +298,7 @@ export async function connectGoogleDrive(clientId?: string): Promise<{ email: st
                     reject(new Error(resp.error_description || resp.error || 'Google অনুমোদন বাতিল করা হয়েছে।'));
                     return;
                 }
-                accessToken = resp.access_token;
-                const expiresSec = resp.expires_in || 3600;
-                tokenExpiresAt = Date.now() + expiresSec * 1000;
+                persistToken(resp.access_token, resp.expires_in || 3600);
                 resolve(resp.access_token);
             },
             error_callback: (err) => {
@@ -249,8 +318,7 @@ export async function connectGoogleDrive(clientId?: string): Promise<{ email: st
 
 export function disconnectGoogleDrive(): void {
     const token = accessToken;
-    accessToken = null;
-    tokenExpiresAt = 0;
+    clearToken();
     saveDriveConfig({ userEmail: '' });
     if (token && window.google?.accounts?.oauth2) {
         try {
@@ -534,4 +602,46 @@ export async function syncProfileAfterExport(profile: SavedProfile): Promise<Aut
             error: err?.message || String(err),
         };
     }
+}
+
+export interface FullSyncResult {
+    pulled: number;
+    pushed: number;
+    folderId: string;
+    folderUrl: string;
+    driveProfiles: SavedProfile[];
+}
+
+/**
+ * Bidirectional startup sync between local savedProfiles and Google Drive folder:
+ * - Pulls all CVs from Drive into local store (deduped by id / normalized name)
+ * - Uploads any local-only CVs that are not yet present in Drive
+ */
+export async function performFullDriveSync(
+    localProfiles: SavedProfile[],
+    folderName?: string
+): Promise<FullSyncResult> {
+    const targetFolder = folderName || getDriveConfig().folderName;
+    const folderId = await ensureDriveFolder(targetFolder);
+    const driveProfiles = await loadProfilesFromDrive(targetFolder);
+
+    const driveIds = new Set(driveProfiles.map((p) => p.id));
+    const driveNameKeys = new Set(driveProfiles.map((p) => getNormalizedNameKey(p.name)));
+
+    let pushed = 0;
+    for (const local of localProfiles) {
+        const key = getNormalizedNameKey(local.name);
+        if (!driveIds.has(local.id) && !driveNameKeys.has(key)) {
+            await saveProfileToDrive(local, targetFolder);
+            pushed += 1;
+        }
+    }
+
+    return {
+        pulled: driveProfiles.length,
+        pushed,
+        folderId,
+        folderUrl: getDriveFolderUrl(folderId),
+        driveProfiles,
+    };
 }

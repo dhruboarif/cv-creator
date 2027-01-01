@@ -16,6 +16,7 @@ import {
     loadProfilesFromDrive,
     saveDriveConfig,
     saveProfileToDrive,
+    subscribeDriveStatus,
     syncAllProfilesToDrive,
 } from '../../utils/googleDrive';
 
@@ -40,6 +41,15 @@ export default function SavedProfiles() {
     React.useEffect(() => {
         if (cvData.personal.name) setProfileNameInput(cvData.personal.name);
     }, [cvData.personal.name]);
+
+    React.useEffect(() => {
+        return subscribeDriveStatus(() => {
+            setDriveConnected(isDriveConnected());
+            const cfg = getDriveConfig();
+            setDriveEmail(cfg.userEmail);
+            setDriveFolderId(cfg.folderId);
+        });
+    }, []);
 
     const showMsg = (text: string, type: 'success' | 'error' = 'success') => {
         setSuccessMessage({ text, type });

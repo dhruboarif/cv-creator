@@ -169,9 +169,17 @@ export const useCVStore = create<CVStore>()(
                     const parsed = JSON.parse(json);
                     if (Array.isArray(parsed)) {
                         set((state) => {
-                            const existingIds = new Set(state.savedProfiles.map((p) => p.id));
-                            const newItems = parsed.filter((item: any) => item && item.id && item.name && item.cvData && !existingIds.has(item.id));
-                            return { savedProfiles: [...newItems, ...state.savedProfiles] };
+                            const norm = (n: string) => n.replace(/\s+/g, ' ').trim().toLowerCase();
+                            const byKey = new Map<string, SavedProfile>();
+                            for (const existing of state.savedProfiles) {
+                                byKey.set(norm(existing.name), existing);
+                            }
+                            for (const item of parsed) {
+                                if (item && item.id && item.name && item.cvData) {
+                                    byKey.set(norm(item.name), item as SavedProfile);
+                                }
+                            }
+                            return { savedProfiles: Array.from(byKey.values()) };
                         });
                     }
                 } catch (e) {

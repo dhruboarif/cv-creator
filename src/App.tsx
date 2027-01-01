@@ -10,10 +10,17 @@ import DataDashboard from './components/forms/DataDashboard';
 import SavedProfiles from './components/saved/SavedProfiles';
 import AIDocumentScanner from './components/ai/AIDocumentScanner';
 import { exportCVToPDF } from './utils/exportPdf';
-import { syncProfileAfterExport } from './utils/googleDrive';
+import {
+  connectGoogleDrive,
+  getDriveConfig,
+  isDriveConnected,
+  performFullDriveSync,
+  subscribeDriveStatus,
+  syncProfileAfterExport,
+} from './utils/googleDrive';
 import {
   FileText, Palette, Settings, Image as ImageIcon, Download,
-  RotateCcw, RotateCw, Database, Sparkles, CheckCircle, RefreshCcw, Bookmark, ScanLine
+  RotateCcw, RotateCw, Database, Sparkles, CheckCircle, RefreshCcw, Bookmark, ScanLine, HardDrive
 } from 'lucide-react';
 
 const App: React.FC = () => {
@@ -45,6 +52,11 @@ const App: React.FC = () => {
 
   const [isExporting, setIsExporting] = useState(false);
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [driveState, setDriveState] = useState<'idle' | 'syncing' | 'connected' | 'needs_reconnect'>(() => {
+    const cfg = getDriveConfig();
+    if (!cfg.clientId) return 'idle';
+    return isDriveConnected() ? 'connected' : 'needs_reconnect';
+  });
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToast({ text, type });
@@ -94,6 +106,72 @@ const App: React.FC = () => {
     }, 2000);
     return () => clearTimeout(timer);
   }, [cvData, currentTemplateId]);
+
+  // Keep Drive status synced with token lifecycle across tabs/components
+  useEffect(() => {
+    return subscribeDriveStatus(() => {
+      const cfg = getDriveConfig();
+      if (!cfg.clientId) {
+        setDriveState('idle');
+      } else {
+        setDriveState(isDriveConnected() ? 'connected' : 'needs_reconnect');
+      }
+    });
+  }, []);
+
+  // Auto-sync with Google Drive on app startup whenever a valid session token exists
+  const runFullDriveSync = async (silent = false) => {
+    const cfg = getDriveConfig();
+    if (!cfg.clientId || !isDriveConnected()) return;
+    setDriveState('syncing');
+    try {
+      const localProfiles = useCVStore.getState().savedProfiles;
+      const result = await performFullDriveSync(localProfiles, cfg.folderName);
+      if (result.driveProfiles.length > 0) {
+        useCVStore.getState().importProfilesJSON(JSON.stringify(result.driveProfiles));
+      }
+      setDriveState('connected');
+      if (!silent || result.pulled > 0 || result.pushed > 0) {
+        showToast(
+          `Google Drive Auto-Sync সম্পন্ন! (${result.pulled}টি Drive থেকে লোড, ${result.pushed}টি Drive-এ আপলোড হয়েছে)`,
+          'success'
+        );
+      }
+    } catch (err: any) {
+      setDriveState(isDriveConnected() ? 'connected' : 'needs_reconnect');
+      if (!silent) {
+        showToast(err?.message || 'Google Drive Auto-Sync ব্যর্থ হয়েছে।', 'error');
+      }
+    }
+  };
+
+  useEffect(() => {
+    const cfg = getDriveConfig();
+    if (cfg.clientId && cfg.autoSync && isDriveConnected()) {
+      void runFullDriveSync(true);
+    }
+  }, []);
+
+  const handleHeaderDriveClick = async () => {
+    const cfg = getDriveConfig();
+    if (!cfg.clientId) {
+      setActiveTab('saved');
+      return;
+    }
+    if (isDriveConnected()) {
+      await runFullDriveSync(false);
+      return;
+    }
+    setDriveState('syncing');
+    try {
+      await connectGoogleDrive(cfg.clientId);
+      setDriveState('connected');
+      await runFullDriveSync(false);
+    } catch (err: any) {
+      setDriveState('needs_reconnect');
+      showToast(err?.message || 'Google Drive সংযোগ ব্যর্থ হয়েছে।', 'error');
+    }
+  };
 
   // Load sample data on initial load if none exists
   useEffect(() => {
@@ -241,6 +319,38 @@ const App: React.FC = () => {
                 <span className="flex items-center gap-1 text-emerald-400 font-semibold"><CheckCircle className="w-3.5 h-3.5" /> Workspace Synced</span>
               )}
             </div>
+
+            {driveState !== 'idle' && (
+              <button
+                onClick={handleHeaderDriveClick}
+                disabled={driveState === 'syncing'}
+                className={`h-8 px-2.5 rounded-lg text-[10px] font-bold whitespace-nowrap flex items-center gap-1.5 border transition ${
+                  driveState === 'connected'
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
+                    : driveState === 'syncing'
+                    ? 'bg-sky-500/15 border-sky-500/30 text-sky-300 cursor-wait'
+                    : 'bg-amber-500/15 border-amber-500/40 text-amber-200 hover:bg-amber-500/25'
+                }`}
+                title={
+                  driveState === 'connected'
+                    ? 'Google Drive সংযুক্ত — ক্লিক করে এখনই Sync করুন'
+                    : 'Google Drive সেশন রিনিউ করে Auto-Sync চালু করুন'
+                }
+              >
+                {driveState === 'syncing' ? (
+                  <RefreshCcw size={12} className="animate-spin" />
+                ) : (
+                  <HardDrive size={12} />
+                )}
+                <span>
+                  {driveState === 'connected'
+                    ? 'Drive Synced'
+                    : driveState === 'syncing'
+                    ? 'Syncing...'
+                    : 'Connect Drive'}
+                </span>
+              </button>
+            )}
 
             <div className="flex gap-1">
               <button
