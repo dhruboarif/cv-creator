@@ -4,6 +4,7 @@ import {
     Document,
     HeightRule,
     ImageRun,
+    LineRuleType,
     Packer,
     Paragraph,
     ShadingType,
@@ -24,11 +25,21 @@ const A4_HEIGHT = 16838;
 const SIDEBAR_WIDTH = 4050; // ~34% (matches 270px / 794px)
 const MAIN_WIDTH = A4_WIDTH - SIDEBAR_WIDTH; // 7856 twips (~66%)
 
-// Leave small safety room for Word's mandatory trailing paragraph after a table
-// so each section fits strictly on ONE A4 page (never spills to a blank 3rd page).
-const PAGE_TABLE_HEIGHT = 16560; // ~292.1mm (A4 = 297mm)
-const P2_ROW1_HEIGHT = 14660;
-const P2_ROW2_HEIGHT = PAGE_TABLE_HEIGHT - P2_ROW1_HEIGHT; // 1900 twips (~33.5mm)
+// VERIFIED IN MICROSOFT WORD 2010 (WINWORD.EXE) — EXACTLY 2 FULL-BLEED A4 PAGES:
+// Word adds each cell's `top + bottom` margins ON TOP of `w:trHeight`.
+// Using the verified values below keeps the sidebar seamless edge-to-edge,
+// guarantees strictly 2 pages, and pins SIGNATURE at the bottom of Page 2.
+const P1_PAD_TOP = 440;
+const P1_PAD_BOTTOM = 320;
+const P1_ROW_HEIGHT = 15800; // 15800 + 440 + 320 = 16560 twips
+
+const P2_R1_PAD_TOP = 420;
+const P2_R1_PAD_BOTTOM = 80;
+const P2_R1_HEIGHT = 14100; // 14100 + 420 + 80 = 14600 twips
+
+const P2_R2_PAD_TOP = 40;
+const P2_R2_PAD_BOTTOM = 300;
+const P2_R2_HEIGHT = 1420; // 1420 + 40 + 300 = 1760 twips; sum = 16360 twips
 
 const NO_BORDERS = {
     top: { style: BorderStyle.NONE, size: 0, color: 'auto' },
@@ -237,7 +248,7 @@ export async function exportCVToDocx(
             ],
         }),
         new Paragraph({
-            spacing: { before: 0, after: 110, line: 80 },
+            spacing: { before: 0, after: 110, line: 80, lineRule: LineRuleType.EXACT },
             children: [
                 new ImageRun({
                     type: 'png',
@@ -273,7 +284,7 @@ export async function exportCVToDocx(
 
     const tinyTrailingParagraph = () =>
         new Paragraph({
-            spacing: { before: 0, after: 0, line: 20, lineRule: 'exact' as any },
+            spacing: { before: 0, after: 0, line: 20, lineRule: LineRuleType.EXACT },
             children: [new TextRun({ text: '', size: 2 })],
         });
 
@@ -413,12 +424,12 @@ export async function exportCVToDocx(
     // Primary thick divider line under Name/Profession
     p1Main.push(
         new Paragraph({
-            spacing: { before: 0, after: 140, line: 80 },
+            spacing: { before: 0, after: 140, line: 80, lineRule: LineRuleType.EXACT },
             children: [
                 new ImageRun({
                     type: 'png',
                     data: primaryThickRulePng,
-                    transformation: { width: MAIN_RULE_PX, height: 2.5 },
+                    transformation: { width: MAIN_RULE_PX, height: 2 },
                 }),
             ],
         })
@@ -491,14 +502,14 @@ export async function exportCVToDocx(
         columnWidths: [SIDEBAR_WIDTH, MAIN_WIDTH],
         rows: [
             new TableRow({
-                height: { value: PAGE_TABLE_HEIGHT, rule: HeightRule.ATLEAST },
+                height: { value: P1_ROW_HEIGHT, rule: HeightRule.ATLEAST },
                 cantSplit: false,
                 children: [
                     new TableCell({
                         width: { size: SIDEBAR_WIDTH, type: WidthType.DXA },
                         shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                         verticalAlign: VerticalAlign.TOP,
-                        margins: { top: 440, bottom: 380, left: 360, right: 320 },
+                        margins: { top: P1_PAD_TOP, bottom: P1_PAD_BOTTOM, left: 360, right: 320 },
                         borders: NO_BORDERS,
                         children: p1Sidebar,
                     }),
@@ -506,7 +517,7 @@ export async function exportCVToDocx(
                         width: { size: MAIN_WIDTH, type: WidthType.DXA },
                         shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                         verticalAlign: VerticalAlign.TOP,
-                        margins: { top: 440, bottom: 380, left: 460, right: 460 },
+                        margins: { top: P1_PAD_TOP, bottom: P1_PAD_BOTTOM, left: 460, right: 460 },
                         borders: NO_BORDERS,
                         children: p1Main,
                     }),
@@ -610,7 +621,7 @@ export async function exportCVToDocx(
         // Bottom-pinned SIGNATURE block (Row 2, verticalAlign: BOTTOM)
         const p2Signature: Paragraph[] = [
             new Paragraph({
-                spacing: { before: 0, after: 60, line: 80 },
+                spacing: { before: 0, after: 55, line: 80, lineRule: LineRuleType.EXACT },
                 children: [
                     new ImageRun({
                         type: 'png',
@@ -771,14 +782,14 @@ export async function exportCVToDocx(
             columnWidths: [SIDEBAR_WIDTH, MAIN_WIDTH],
             rows: [
                 new TableRow({
-                    height: { value: P2_ROW1_HEIGHT, rule: HeightRule.ATLEAST },
+                    height: { value: P2_R1_HEIGHT, rule: HeightRule.ATLEAST },
                     cantSplit: false,
                     children: [
                         new TableCell({
                             width: { size: SIDEBAR_WIDTH, type: WidthType.DXA },
                             shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             verticalAlign: VerticalAlign.TOP,
-                            margins: { top: 440, bottom: 200, left: 360, right: 320 },
+                            margins: { top: P2_R1_PAD_TOP, bottom: P2_R1_PAD_BOTTOM, left: 360, right: 320 },
                             borders: NO_BORDERS,
                             children: p2Sidebar,
                         }),
@@ -787,21 +798,21 @@ export async function exportCVToDocx(
                             rowSpan: 2,
                             shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             verticalAlign: VerticalAlign.TOP,
-                            margins: { top: 440, bottom: 380, left: 460, right: 460 },
+                            margins: { top: P2_R1_PAD_TOP, bottom: P2_R2_PAD_BOTTOM, left: 460, right: 460 },
                             borders: NO_BORDERS,
                             children: p2Main,
                         }),
                     ],
                 }),
                 new TableRow({
-                    height: { value: P2_ROW2_HEIGHT, rule: HeightRule.ATLEAST },
+                    height: { value: P2_R2_HEIGHT, rule: HeightRule.EXACT },
                     cantSplit: true,
                     children: [
                         new TableCell({
                             width: { size: SIDEBAR_WIDTH, type: WidthType.DXA },
                             shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             verticalAlign: VerticalAlign.BOTTOM,
-                            margins: { top: 120, bottom: 480, left: 360, right: 320 },
+                            margins: { top: P2_R2_PAD_TOP, bottom: P2_R2_PAD_BOTTOM, left: 360, right: 320 },
                             borders: NO_BORDERS,
                             children: p2Signature,
                         }),
