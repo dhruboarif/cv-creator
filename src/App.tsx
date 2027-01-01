@@ -128,33 +128,133 @@ const App: React.FC = () => {
   return (
     <div className="flex flex-col h-screen overflow-hidden">
       {/* Dynamic Modern Glass Header */}
-      <header className="h-16 border-b border-white/10 bg-slate-950/90 backdrop-blur-md flex items-center justify-between px-5 z-50 flex-shrink-0">
-        <div
-          className="flex items-center gap-2.5 cursor-pointer group shrink-0"
-          onClick={() => {
-            setActiveTab('form');
-            useCVStore.getState().setActiveFormSection('personal');
-          }}
-          title="Go to Homepage / Personal Info"
-        >
-          <div className="p-2 bg-indigo-500/10 rounded-lg text-indigo-400 group-hover:bg-indigo-500/20 transition-colors">
-            <Sparkles size={18} />
+      <header className="border-b border-white/10 bg-slate-950/90 backdrop-blur-md flex flex-col px-4 py-2 gap-2 z-50 flex-shrink-0">
+        {/* Top Row: Brand & Quick Actions */}
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div
+            className="flex items-center gap-2.5 cursor-pointer group shrink-0"
+            onClick={() => {
+              setActiveTab('form');
+              useCVStore.getState().setActiveFormSection('personal');
+            }}
+            title="Go to Homepage / Personal Info"
+          >
+            <div className="p-1.5 bg-indigo-500/10 rounded-lg text-indigo-400 group-hover:bg-indigo-500/20 transition-colors">
+              <Sparkles size={16} />
+            </div>
+            <div className="leading-tight">
+              <h1 className="text-sm font-bold text-slate-100 whitespace-nowrap tracking-tight">
+                CV Creator Pro <span className="text-indigo-400 font-medium text-xs">by Dhrubo Computers</span>
+              </h1>
+              <p className="text-[10px] text-slate-400 font-medium">Desktop Production Suite</p>
+            </div>
           </div>
-          <div className="leading-tight">
-            <h1 className="text-sm font-bold text-slate-100 whitespace-nowrap tracking-tight">
-              CV Creator Pro <span className="text-indigo-400 font-medium text-xs">by Dhrubo Computers</span>
-            </h1>
-            <p className="text-[10px] text-slate-400 font-medium">Desktop Production Suite</p>
+
+          {/* Global Autosave Sync & History Info */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Page switch controls in header */}
+            <div className="flex gap-1 bg-slate-900 p-0.5 border border-white/10 rounded-lg h-8">
+              <button
+                className={`px-3 h-full rounded-md text-[10px] uppercase font-bold whitespace-nowrap transition-all ${pagesCount === 1 ? 'bg-accent text-slate-950' : 'text-slate-400 hover:text-slate-200'}`}
+                onClick={() => {
+                  setPagesCount(1);
+                  setTimeout(() => {
+                    const container = document.getElementById('preview-container');
+                    if (container) {
+                      container.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }, 50);
+                }}
+              >
+                Page 1
+              </button>
+              <button
+                className={`px-3 h-full rounded-md text-[10px] uppercase font-bold whitespace-nowrap transition-all ${pagesCount === 2 ? 'bg-accent text-slate-950' : 'text-slate-400 hover:text-slate-200'}`}
+                onClick={() => {
+                  setPagesCount(2);
+                  setTimeout(() => {
+                    const container = document.getElementById('preview-container');
+                    const page2 = document.getElementById('cv-render-page-2');
+                    if (container && page2) {
+                      container.scrollTo({ top: page2.offsetTop - 120, behavior: 'smooth' });
+                    }
+                  }, 50);
+                }}
+              >
+                Page 2
+              </button>
+            </div>
+            {/* Quick Save CV in header */}
+            <button
+              className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] uppercase font-bold whitespace-nowrap flex items-center gap-1.5 shadow-md transition"
+              onClick={async () => {
+                const saved = useCVStore.getState().saveProfile();
+                const driveCfg = getDriveConfig();
+                if (isDriveConnected() && driveCfg.autoSync) {
+                  try {
+                    await saveProfileToDrive(saved, driveCfg.folderName);
+                    alert(`"${saved.name}" লোকালি এবং Google Drive (${driveCfg.folderName}) ফোল্ডারে সফলভাবে সেভ করা হয়েছে!`);
+                  } catch (err: any) {
+                    alert(`"${saved.name}" লোকালি সেভ হয়েছে, তবে Google Drive-এ আপলোড হয়নি: ${err?.message || err}`);
+                  }
+                } else {
+                  alert(`"${saved.name}" নাম দিয়ে CV টি সফলভাবে সেভ করা হয়েছে!`);
+                }
+              }}
+              title="Personal Name দিয়ে এক ক্লিকে সেভ করুন (Google Drive কানেক্ট থাকলে অটো-সিঙ্ক হবে)"
+            >
+              <Bookmark size={12} />
+              Save CV
+            </button>
+            {/* Quick PDF Export in header */}
+            <button
+              className="btn-primary h-8 px-3 rounded-lg text-[10px] uppercase font-bold whitespace-nowrap flex items-center gap-1.5"
+              onClick={handleQuickExport}
+              disabled={isExporting}
+            >
+              <Download size={12} />
+              {isExporting ? 'Exporting...' : 'PDF'}
+            </button>
+            <div className="flex items-center gap-1.5 text-xs text-slate-400 whitespace-nowrap">
+              {autosaveStatus === 'dirty' && (
+                <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" /> Edited</span>
+              )}
+              {autosaveStatus === 'saving' && (
+                <span className="flex items-center gap-1"><RefreshCcw className="w-3 h-3 animate-spin text-accent" /> Autosaving...</span>
+              )}
+              {autosaveStatus === 'saved' && (
+                <span className="flex items-center gap-1 text-emerald-400 font-semibold"><CheckCircle className="w-3.5 h-3.5" /> Workspace Synced</span>
+              )}
+            </div>
+
+            <div className="flex gap-1">
+              <button
+                className="btn-icon w-8 h-8"
+                onClick={undo}
+                disabled={historyIndex <= 0}
+                title="Undo Action"
+              >
+                <RotateCcw size={12} />
+              </button>
+              <button
+                className="btn-icon w-8 h-8"
+                onClick={redo}
+                disabled={historyIndex >= history.length - 1}
+                title="Redo Action"
+              >
+                <RotateCw size={12} />
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Action Controls & Navigation */}
-        <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+        {/* Bottom Row: Full Navigation Tabs (always visible without scrolling) */}
+        <nav className="flex items-center gap-1.5 flex-wrap border-t border-white/5 pt-1.5">
           {[
             { id: 'templates', label: 'Template Selector', icon: Palette },
             { id: 'form', label: 'CV Content Form', icon: FileText },
             { id: 'ai-scan', label: 'AI Auto Fill', icon: ScanLine, special: true },
-            { id: 'saved', label: 'Saved CVs (Drive)', icon: Bookmark },
+            { id: 'saved', label: 'Saved CVs (Drive)', icon: Bookmark, drive: true },
             { id: 'editor', label: 'Template Editor', icon: Settings },
             { id: 'photo', label: 'Photo & Shape', icon: ImageIcon },
             { id: 'data', label: 'Spreadsheets & CSV', icon: Database },
@@ -164,7 +264,11 @@ const App: React.FC = () => {
               key={tab.id}
               className={`tab-item px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
                 activeTab === tab.id
-                  ? 'bg-indigo-600 text-white shadow'
+                  ? tab.drive
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'bg-indigo-600 text-white shadow'
+                  : tab.drive
+                  ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30'
                   : tab.special
                   ? 'bg-gradient-to-r from-violet-600/30 to-indigo-600/30 text-violet-300 hover:from-violet-600/50 hover:to-indigo-600/50 border border-violet-500/30'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
@@ -176,104 +280,7 @@ const App: React.FC = () => {
               {tab.special && <span className="text-[9px] bg-violet-500 text-white px-1 py-px rounded font-bold">AI</span>}
             </button>
           ))}
-        </div>
-
-        {/* Global Autosave Sync & History Info */}
-        <div className="flex items-center gap-4">
-          {/* Page switch controls in header */}
-          <div className="flex gap-1 bg-slate-900 p-0.5 border border-white/10 rounded-lg h-8 mr-2">
-            <button
-              className={`px-3 h-full rounded-md text-[10px] uppercase font-bold transition-all ${pagesCount === 1 ? 'bg-accent text-slate-950' : 'text-slate-400 hover:text-slate-200'}`}
-              onClick={() => {
-                setPagesCount(1);
-                setTimeout(() => {
-                  const container = document.getElementById('preview-container');
-                  if (container) {
-                    container.scrollTo({ top: 0, behavior: 'smooth' });
-                  }
-                }, 50);
-              }}
-            >
-              Page 1
-            </button>
-            <button
-              className={`px-3 h-full rounded-md text-[10px] uppercase font-bold transition-all ${pagesCount === 2 ? 'bg-accent text-slate-950' : 'text-slate-400 hover:text-slate-200'}`}
-              onClick={() => {
-                setPagesCount(2);
-                setTimeout(() => {
-                  const container = document.getElementById('preview-container');
-                  const page2 = document.getElementById('cv-render-page-2');
-                  if (container && page2) {
-                    container.scrollTo({ top: page2.offsetTop - 120, behavior: 'smooth' });
-                  }
-                }, 50);
-              }}
-            >
-              Page 2
-            </button>
-          </div>
-          {/* Quick Save CV in header */}
-          <button
-            className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] uppercase font-bold flex items-center gap-1.5 shadow-md transition"
-            onClick={async () => {
-              const saved = useCVStore.getState().saveProfile();
-              const driveCfg = getDriveConfig();
-              if (isDriveConnected() && driveCfg.autoSync) {
-                try {
-                  await saveProfileToDrive(saved, driveCfg.folderName);
-                  alert(`"${saved.name}" লোকালি এবং Google Drive (${driveCfg.folderName}) ফোল্ডারে সফলভাবে সেভ করা হয়েছে!`);
-                } catch (err: any) {
-                  alert(`"${saved.name}" লোকালি সেভ হয়েছে, তবে Google Drive-এ আপলোড হয়নি: ${err?.message || err}`);
-                }
-              } else {
-                alert(`"${saved.name}" নাম দিয়ে CV টি সফলভাবে সেভ করা হয়েছে!`);
-              }
-            }}
-            title="Personal Name দিয়ে এক ক্লিকে সেভ করুন (Google Drive কানেক্ট থাকলে অটো-সিঙ্ক হবে)"
-          >
-            <Bookmark size={12} />
-            Save CV
-          </button>
-          {/* Quick PDF Export in header */}
-          <button
-            className="btn-primary h-8 px-3 rounded-lg text-[10px] uppercase font-bold flex items-center gap-1.5 mr-2"
-            onClick={handleQuickExport}
-            disabled={isExporting}
-          >
-            <Download size={12} />
-            {isExporting ? 'Exporting...' : 'PDF'}
-          </button>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            {autosaveStatus === 'dirty' && (
-              <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" /> Edited</span>
-            )}
-            {autosaveStatus === 'saving' && (
-              <span className="flex items-center gap-1"><RefreshCcw className="w-3 h-3 animate-spin text-accent" /> Autosaving...</span>
-            )}
-            {autosaveStatus === 'saved' && (
-              <span className="flex items-center gap-1 text-emerald-400 font-semibold"><CheckCircle className="w-3.5 h-3.5" /> Workspace Synced</span>
-            )}
-          </div>
-
-          <div className="flex gap-1">
-            <button
-              className="btn-icon w-8 h-8"
-              onClick={undo}
-              disabled={historyIndex <= 0}
-              title="Undo Action"
-            >
-              <RotateCcw size={12} />
-            </button>
-            <button
-              className="btn-icon w-8 h-8"
-              onClick={redo}
-              disabled={historyIndex >= history.length - 1}
-              title="Redo Action"
-            >
-              <RotateCw size={12} />
-            </button>
-          </div>
-        </div>
+        </nav>
       </header>
 
       {/* Main Workspace split panel layout */}
