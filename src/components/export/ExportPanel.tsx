@@ -241,6 +241,22 @@ const ExportPanel: React.FC = () => {
                 {/* Left: action cards */}
                 <div className="flex flex-col gap-4">
                     <div
+                        className="glass-card p-5 cursor-pointer border-emerald-500/50 bg-emerald-500/10 hover:border-emerald-400 hover:bg-emerald-500/15 transition-all flex items-center gap-4 shadow-lg"
+                        onClick={handlePrint}
+                    >
+                        <div className="p-3 bg-emerald-500/20 text-emerald-300 rounded-lg">
+                            <Printer size={28} />
+                        </div>
+                        <div className="flex-1">
+                            <h3 className="font-semibold text-emerald-200 text-sm">Searchable / Selectable Text PDF ★</h3>
+                            <p className="text-xs text-slate-300 mt-1">
+                                আসল সিলেক্টেবল ও ATS-friendly টেক্সটসহ A4 PDF। প্রিন্ট ডায়ালগে <strong>Destination: Save as PDF</strong>, <strong>Paper size: A4</strong>, <strong>Margins: None</strong> ও <strong>Background graphics</strong> চালু রাখুন।
+                            </p>
+                        </div>
+                        <ArrowRight size={16} className="text-emerald-400" />
+                    </div>
+
+                    <div
                         className="glass-card p-5 cursor-pointer hover:border-accent/40 hover:bg-slate-900/60 transition-all flex items-center gap-4"
                         onClick={handleExportPDF}
                     >
@@ -248,8 +264,8 @@ const ExportPanel: React.FC = () => {
                             <FileDown size={28} />
                         </div>
                         <div className="flex-1">
-                            <h3 className="font-semibold text-slate-100 text-sm">Download Pixel-Perfect PDF</h3>
-                            <p className="text-xs text-slate-400 mt-1">Best format for jobs apps. Matches layout config completely.</p>
+                            <h3 className="font-semibold text-slate-100 text-sm">Download Image-Based PDF (1-Click)</h3>
+                            <p className="text-xs text-slate-400 mt-1">Direct download PDF snapshot. Looks identical, text is not selectable.</p>
                         </div>
                         <ArrowRight size={16} className="text-slate-500" />
                     </div>
@@ -280,22 +296,6 @@ const ExportPanel: React.FC = () => {
                             <p className="text-xs text-slate-400 mt-1">Export high resolution image ideal for sharing on media.</p>
                         </div>
                         <ArrowRight size={16} className="text-slate-500" />
-                    </div>
-
-                    <div
-                        className="glass-card p-5 cursor-pointer border-emerald-500/40 bg-emerald-500/5 hover:border-emerald-400 hover:bg-emerald-500/10 transition-all flex items-center gap-4"
-                        onClick={handlePrint}
-                    >
-                        <div className="p-3 bg-emerald-500/15 text-emerald-400 rounded-lg">
-                            <Printer size={28} />
-                        </div>
-                        <div className="flex-1">
-                            <h3 className="font-semibold text-emerald-200 text-sm">Selectable Text PDF (Print / Save as PDF) ★</h3>
-                            <p className="text-xs text-slate-300 mt-1">
-                                আসল সিলেক্টেবল ও এডিটেবল টেক্সটসহ A4 PDF (ATS-friendly)। প্রিন্ট ডায়ালগে <strong>Save as PDF</strong> সিলেক্ট করুন, Margins: <strong>None</strong> ও <strong>Background graphics</strong> চালু রাখুন।
-                            </p>
-                        </div>
-                        <ArrowRight size={16} className="text-emerald-400" />
                     </div>
                 </div>
 

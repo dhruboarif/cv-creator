@@ -836,7 +836,7 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
             )}
 
             {/* ── Two-column body: sidebar LEFT, main RIGHT ── */}
-            <div style={{ display: 'flex', flex: 1, height: (template.layoutType === 'top-header' || template.layoutType === 'top-header-alt' || template.layoutType === 'overlap') && pageIndex === 1 ? 'auto' : pageSize.height, overflow: 'hidden' }}>
+            <div className="cv-body-row" style={{ display: 'flex', flex: 1, height: (template.layoutType === 'top-header' || template.layoutType === 'top-header-alt' || template.layoutType === 'overlap') && pageIndex === 1 ? 'auto' : pageSize.height, overflow: 'hidden', minHeight: 0 }}>
 
                 {/* ── LEFT SIDEBAR ── */}
                 <div style={{

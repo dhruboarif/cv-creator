@@ -80,6 +80,25 @@ const App: React.FC = () => {
     }
   };
 
+  const handleSearchablePDF = async () => {
+    void runSaveAndDriveSync('Searchable PDF');
+    try {
+      await document.fonts.ready;
+    } catch {
+      // ignore
+    }
+    const prevTitle = document.title;
+    const safeName = (cvData.personal.name || 'CV').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_');
+    document.title = safeName || 'CV';
+    const restoreTitle = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+    window.addEventListener('afterprint', restoreTitle);
+    window.print();
+    setTimeout(restoreTitle, 3000);
+  };
+
   const handleQuickExport = async () => {
     setIsExporting(true);
     try {
@@ -299,14 +318,24 @@ const App: React.FC = () => {
               <Bookmark size={12} />
               Save CV
             </button>
+            {/* Searchable Text PDF (Vector Print) in header */}
+            <button
+              className="h-8 px-3 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[10px] uppercase font-bold whitespace-nowrap flex items-center gap-1.5 shadow-md transition"
+              onClick={handleSearchablePDF}
+              title="সিলেক্টেবল/সার্চেবল টেক্সটসহ A4 PDF (Save as PDF, A4, Margins: None)"
+            >
+              <FileText size={12} />
+              Searchable PDF
+            </button>
             {/* Quick PDF Export in header */}
             <button
               className="btn-primary h-8 px-3 rounded-lg text-[10px] uppercase font-bold whitespace-nowrap flex items-center gap-1.5"
               onClick={handleQuickExport}
               disabled={isExporting}
+              title="1-Click Image-Based PDF"
             >
               <Download size={12} />
-              {isExporting ? 'Exporting...' : 'PDF'}
+              {isExporting ? 'Exporting...' : 'Image PDF'}
             </button>
             <div className="flex items-center gap-1.5 text-xs text-slate-400 whitespace-nowrap">
               {autosaveStatus === 'dirty' && (
