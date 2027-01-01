@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, createJSONStorage } from 'zustand/middleware';
+import type { StateStorage } from 'zustand/middleware';
 import { produce } from 'immer';
 import type { CVData, TemplateConfig, HistoryEntry, SavedProfile } from '../types';
 import { defaultCVData, sampleCVData } from '../utils/defaultData';
@@ -7,6 +8,30 @@ import { defaultTemplates } from '../templates/templateConfigs';
 import { v4 as uuid } from 'uuid';
 
 const MAX_HISTORY = 50;
+
+const safeLocalStorage: StateStorage = {
+    getItem: (name: string) => {
+        try {
+            return localStorage.getItem(name);
+        } catch {
+            return null;
+        }
+    },
+    setItem: (name: string, value: string) => {
+        try {
+            localStorage.setItem(name, value);
+        } catch (err) {
+            console.error('Failed to persist store to localStorage (quota may be full):', err);
+        }
+    },
+    removeItem: (name: string) => {
+        try {
+            localStorage.removeItem(name);
+        } catch {
+            // ignore
+        }
+    },
+};
 
 interface CVStore {
     // Data
@@ -20,7 +45,7 @@ interface CVStore {
 
     // Saved Profiles
     savedProfiles: SavedProfile[];
-    saveProfile: (name?: string) => void;
+    saveProfile: (name?: string) => SavedProfile;
     loadProfile: (id: string) => void;
     deleteProfile: (id: string) => void;
     importProfilesJSON: (json: string) => void;
@@ -108,6 +133,7 @@ export const useCVStore = create<CVStore>()(
                 set((state) => ({
                     savedProfiles: [newProfile, ...state.savedProfiles.filter((p) => p.name.toLowerCase() !== profileName.toLowerCase())],
                 }));
+                return newProfile;
             },
 
             loadProfile: (id: string) => {
@@ -366,14 +392,19 @@ export const useCVStore = create<CVStore>()(
         }),
         {
             name: 'cv-creator-store',
+            storage: createJSONStorage(() => safeLocalStorage),
             partialize: (state) => ({
                 cvData: state.cvData,
                 currentTemplateId: state.currentTemplateId,
                 templates: state.templates,
                 fontSizeModifier: state.fontSizeModifier,
+                savedProfiles: state.savedProfiles,
             }),
             onRehydrateStorage: () => (state) => {
                 if (state) {
+                    if (!Array.isArray(state.savedProfiles)) {
+                        state.savedProfiles = [];
+                    }
                     if (state.cvData && (!state.cvData.hobbies || state.cvData.hobbies.length === 0)) {
                         state.cvData.hobbies = defaultCVData.hobbies;
                     }

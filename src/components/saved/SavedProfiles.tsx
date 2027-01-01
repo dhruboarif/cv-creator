@@ -3,8 +3,21 @@ import { useCVStore } from '../../store/cvStore';
 import {
     Search, Bookmark, Save, Trash2, FolderOpen, User, Calendar,
     Briefcase, Sparkles, Download, Upload, ShieldCheck,
-    Cloud, RefreshCw, Key, CheckCircle2, AlertCircle, Link, ExternalLink
+    Cloud, RefreshCw, Key, CheckCircle2, AlertCircle, Link, ExternalLink,
+    HardDrive, LogOut
 } from 'lucide-react';
+import {
+    connectGoogleDrive,
+    deleteProfileFromDrive,
+    disconnectGoogleDrive,
+    getDriveConfig,
+    getDriveFolderUrl,
+    isDriveConnected,
+    loadProfilesFromDrive,
+    saveDriveConfig,
+    saveProfileToDrive,
+    syncAllProfilesToDrive,
+} from '../../utils/googleDrive';
 
 const JSONBIN_API = 'https://api.jsonbin.io/v3';
 
@@ -15,6 +28,17 @@ export default function SavedProfiles() {
     const [searchQuery, setSearchQuery] = useState('');
     const [successMessage, setSuccessMessage] = useState<{ text: string; type: 'success' | 'error' }>({ text: '', type: 'success' });
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    // Google Drive Sync state
+    const initialDrive = getDriveConfig();
+    const [driveClientId, setDriveClientId] = useState(initialDrive.clientId);
+    const [driveFolderName, setDriveFolderName] = useState(initialDrive.folderName);
+    const [driveAutoSync, setDriveAutoSync] = useState(initialDrive.autoSync);
+    const [driveConnected, setDriveConnected] = useState(() => isDriveConnected());
+    const [driveEmail, setDriveEmail] = useState(initialDrive.userEmail);
+    const [driveFolderId, setDriveFolderId] = useState(initialDrive.folderId);
+    const [driveStatus, setDriveStatus] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
+    const [showDriveSetup, setShowDriveSetup] = useState(() => !initialDrive.clientId);
 
     // JSONBin Cloud Sync state
     const [apiKey, setApiKey] = useState(() => localStorage.getItem('jsonbin_api_key') || '');
@@ -28,22 +52,136 @@ export default function SavedProfiles() {
 
     const showMsg = (text: string, type: 'success' | 'error' = 'success') => {
         setSuccessMessage({ text, type });
-        setTimeout(() => setSuccessMessage({ text: '', type: 'success' }), 5000);
+        setTimeout(() => setSuccessMessage({ text: '', type: 'success' }), 6000);
     };
 
-    // ─── Local Save ──────────────────────────────────────────────────────────
-    const handleSave = (e: React.FormEvent) => {
+    // ─── Local + Optional Google Drive Save ──────────────────────────────────
+    const persistAndMaybeSyncDrive = async (targetName: string, label: string) => {
+        const saved = saveProfile(targetName);
+        if (isDriveConnected() && driveAutoSync) {
+            setDriveStatus('working');
+            try {
+                const res = await saveProfileToDrive(saved, driveFolderName);
+                setDriveFolderId(res.folderId);
+                setDriveStatus('done');
+                showMsg(`✅ "${saved.name}" ${label} এবং Google Drive ফোল্ডারে (${driveFolderName}) সেভ হয়েছে!`);
+                setTimeout(() => setDriveStatus('idle'), 3000);
+            } catch (err: any) {
+                setDriveConnected(isDriveConnected());
+                setDriveStatus('error');
+                showMsg(`লোকালি সেভ হয়েছে, কিন্তু Google Drive-এ আপলোড ব্যর্থ: ${err?.message || err}`, 'error');
+                setTimeout(() => setDriveStatus('idle'), 4000);
+            }
+        } else {
+            showMsg(`"${saved.name}" ${label}`);
+        }
+    };
+
+    const handleSave = async (e: React.FormEvent) => {
         e.preventDefault();
         const autoName = cvData.personal.name?.trim() || 'My CV Profile';
         const targetName = profileNameInput.trim() || autoName;
-        saveProfile(targetName);
-        showMsg(`"${targetName}" নাম দিয়ে সেভ করা হয়েছে!`);
+        await persistAndMaybeSyncDrive(targetName, 'নাম দিয়ে সেভ করা হয়েছে!');
     };
 
-    const handleQuickAutoSave = () => {
+    const handleQuickAutoSave = async () => {
         const autoName = cvData.personal.name?.trim() || 'My CV Profile';
-        saveProfile(autoName);
-        showMsg(`"${autoName}" নাম দিয়ে অটোমেটিক সেভ করা হয়েছে!`);
+        await persistAndMaybeSyncDrive(autoName, 'নাম দিয়ে অটোমেটিক সেভ করা হয়েছে!');
+    };
+
+    // ─── Google Drive Handlers ───────────────────────────────────────────────
+    const handleSaveDriveSettings = () => {
+        saveDriveConfig({
+            clientId: driveClientId,
+            folderName: driveFolderName,
+            autoSync: driveAutoSync,
+        });
+        const updated = getDriveConfig();
+        setDriveFolderName(updated.folderName);
+        setDriveFolderId(updated.folderId);
+        showMsg('Google Drive সেটিংস সেভ করা হয়েছে!');
+    };
+
+    const handleDriveConnect = async () => {
+        if (!driveClientId.trim()) {
+            setShowDriveSetup(true);
+            showMsg('প্রথমে Google OAuth Client ID দিন।', 'error');
+            return;
+        }
+        setDriveStatus('working');
+        try {
+            saveDriveConfig({
+                clientId: driveClientId,
+                folderName: driveFolderName,
+                autoSync: driveAutoSync,
+            });
+            const info = await connectGoogleDrive(driveClientId);
+            setDriveConnected(true);
+            setDriveEmail(info.email);
+            setDriveFolderId(info.folderId);
+            setShowDriveSetup(false);
+            setDriveStatus('done');
+            showMsg(`✅ Google Drive সংযুক্ত হয়েছে${info.email ? ` (${info.email})` : ''}! ফোল্ডার: "${driveFolderName}"`);
+            setTimeout(() => setDriveStatus('idle'), 3000);
+        } catch (err: any) {
+            setDriveConnected(false);
+            setDriveStatus('error');
+            showMsg(err?.message || 'Google Drive সংযোগ ব্যর্থ হয়েছে।', 'error');
+            setTimeout(() => setDriveStatus('idle'), 4000);
+        }
+    };
+
+    const handleDriveDisconnect = () => {
+        disconnectGoogleDrive();
+        setDriveConnected(false);
+        setDriveEmail('');
+        showMsg('Google Drive ডিসকানেক্ট করা হয়েছে।');
+    };
+
+    const handleDriveSyncAll = async () => {
+        if (!isDriveConnected()) {
+            await handleDriveConnect();
+            if (!isDriveConnected()) return;
+        }
+        setDriveStatus('working');
+        try {
+            const res = await syncAllProfilesToDrive(savedProfiles, driveFolderName);
+            setDriveFolderId(res.folderId);
+            setDriveStatus('done');
+            showMsg(`✅ ${res.uploaded}টি CV Google Drive ফোল্ডারে (${driveFolderName}) সেভ হয়েছে!`);
+            setTimeout(() => setDriveStatus('idle'), 3000);
+        } catch (err: any) {
+            setDriveConnected(isDriveConnected());
+            setDriveStatus('error');
+            showMsg(err?.message || 'Google Drive আপলোড ব্যর্থ হয়েছে।', 'error');
+            setTimeout(() => setDriveStatus('idle'), 4000);
+        }
+    };
+
+    const handleDriveLoadAll = async () => {
+        if (!isDriveConnected()) {
+            await handleDriveConnect();
+            if (!isDriveConnected()) return;
+        }
+        setDriveStatus('working');
+        try {
+            const profiles = await loadProfilesFromDrive(driveFolderName);
+            if (profiles.length === 0) {
+                setDriveStatus('idle');
+                showMsg(`"${driveFolderName}" ফোল্ডারে এখনো কোনো CV ফাইল পাওয়া যায়নি।`, 'error');
+                return;
+            }
+            importProfilesJSON(JSON.stringify(profiles));
+            setDriveFolderId(getDriveConfig().folderId);
+            setDriveStatus('done');
+            showMsg(`✅ Google Drive থেকে ${profiles.length}টি CV সফলভাবে লোড করা হয়েছে!`);
+            setTimeout(() => setDriveStatus('idle'), 3000);
+        } catch (err: any) {
+            setDriveConnected(isDriveConnected());
+            setDriveStatus('error');
+            showMsg(err?.message || 'Google Drive থেকে লোড ব্যর্থ হয়েছে।', 'error');
+            setTimeout(() => setDriveStatus('idle'), 4000);
+        }
     };
 
     // ─── Local Backup ─────────────────────────────────────────────────────────
@@ -207,6 +345,143 @@ export default function SavedProfiles() {
                 </form>
             </div>
 
+            {/* ─── Google Drive Folder Sync Card ─── */}
+            <div className="bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-900 rounded-2xl p-5 shadow-xl border border-emerald-500/30 text-white space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-3">
+                    <div>
+                        <h3 className="font-bold text-base flex items-center gap-2 text-emerald-300">
+                            <HardDrive size={18} />
+                            <span>Google Drive ফোল্ডার সিঙ্ক</span>
+                            {driveConnected && (
+                                <span className="text-[10px] bg-emerald-600 text-white px-2 py-0.5 rounded-full font-semibold">CONNECTED</span>
+                            )}
+                        </h3>
+                        <p className="text-xs text-slate-300 mt-0.5">
+                            {driveConnected
+                                ? `সংযুক্ত${driveEmail ? `: ${driveEmail}` : ''} · ফোল্ডার: "${driveFolderName}"`
+                                : 'CV সেভ করলে সরাসরি আপনার Google Drive-এর একটি ফোল্ডারে সেভ ও সিঙ্ক হবে।'}
+                        </p>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                        {driveFolderId && (
+                            <a
+                                href={getDriveFolderUrl(driveFolderId)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex items-center gap-1.5 text-xs bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 px-3 py-1.5 rounded-lg transition border border-emerald-500/30"
+                            >
+                                <ExternalLink size={12} />ফোল্ডার খুলুন
+                            </a>
+                        )}
+                        <button
+                            onClick={() => setShowDriveSetup(!showDriveSetup)}
+                            className="flex items-center gap-1.5 text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition border border-white/10"
+                        >
+                            <Key size={13} />{driveClientId ? 'সেটিংস' : 'Client ID সেটআপ'}
+                        </button>
+                    </div>
+                </div>
+
+                {showDriveSetup && (
+                    <div className="bg-black/30 rounded-xl p-4 space-y-3 border border-white/10 text-xs">
+                        <div className="flex items-center justify-between flex-wrap gap-2 text-amber-300 font-semibold">
+                            <span className="flex items-center gap-1.5"><Key size={14} />Google OAuth Client ID সেটআপ</span>
+                            <a
+                                href="https://console.cloud.google.com/apis/credentials"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex items-center gap-1 text-emerald-300 hover:text-emerald-200 underline"
+                            >
+                                <ExternalLink size={12} />Google Cloud Console
+                            </a>
+                        </div>
+                        <ol className="list-decimal list-inside text-[11px] text-slate-300 space-y-1 leading-relaxed">
+                            <li>Google Cloud Console-এ একটি Project তৈরি করুন এবং <strong>Google Drive API</strong> Enable করুন।</li>
+                            <li><strong>OAuth consent screen</strong> সেট করে আপনার Gmail টি Test User হিসেবে যোগ করুন।</li>
+                            <li><strong>Credentials → Create Credentials → OAuth client ID → Web application</strong> সিলেক্ট করুন।</li>
+                            <li><strong>Authorized JavaScript origins</strong>-এ যোগ করুন: <code className="text-emerald-300 bg-black/40 px-1.5 py-0.5 rounded">{window.location.origin}</code></li>
+                            <li>তৈরি হওয়া <strong>Client ID</strong> নিচে পেস্ট করে সেভ করুন ও Connect করুন।</li>
+                        </ol>
+                        <div className="space-y-2 pt-1">
+                            <input
+                                type="text"
+                                value={driveClientId}
+                                onChange={(e) => setDriveClientId(e.target.value)}
+                                placeholder="xxxxxx.apps.googleusercontent.com"
+                                className="w-full bg-white/10 border border-white/20 rounded-lg px-3 py-2 text-white text-xs placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                            <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                    type="text"
+                                    value={driveFolderName}
+                                    onChange={(e) => setDriveFolderName(e.target.value)}
+                                    placeholder="Drive ফোল্ডারের নাম (যেমন: CV Creator Backups)"
+                                    className="flex-1 bg-white/10 border border-white/20 rounded-lg px-3 py-2 text-white text-xs placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                                <button
+                                    onClick={handleSaveDriveSettings}
+                                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition flex items-center justify-center gap-1.5 shrink-0"
+                                >
+                                    <Save size={13} />সেটিংস সেভ
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                <div className="flex items-center justify-between flex-wrap gap-3">
+                    <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer select-none">
+                        <input
+                            type="checkbox"
+                            checked={driveAutoSync}
+                            onChange={(e) => {
+                                setDriveAutoSync(e.target.checked);
+                                saveDriveConfig({ autoSync: e.target.checked });
+                            }}
+                            className="accent-emerald-500 w-4 h-4 rounded"
+                        />
+                        <span>CV সেভ করলেই অটোমেটিক Google Drive-এ আপলোড হবে</span>
+                    </label>
+
+                    {driveConnected ? (
+                        <button
+                            onClick={handleDriveDisconnect}
+                            className="flex items-center gap-1.5 text-xs bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 px-3 py-1.5 rounded-lg border border-rose-500/30 transition"
+                        >
+                            <LogOut size={13} />ডিসকানেক্ট
+                        </button>
+                    ) : (
+                        <button
+                            onClick={handleDriveConnect}
+                            disabled={driveStatus === 'working'}
+                            className="flex items-center gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-lg shadow transition"
+                        >
+                            {driveStatus === 'working' ? <RefreshCw size={13} className="animate-spin" /> : <HardDrive size={13} />}
+                            <span>{driveStatus === 'working' ? 'Connecting...' : 'Google Drive Connect করুন'}</span>
+                        </button>
+                    )}
+                </div>
+
+                <div className="flex gap-3 flex-wrap">
+                    <button
+                        onClick={handleDriveSyncAll}
+                        disabled={driveStatus === 'working' || savedProfiles.length === 0}
+                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm transition shadow ${driveStatus === 'working' ? 'bg-white/10 text-slate-400 cursor-wait' : savedProfiles.length === 0 ? 'bg-white/5 text-slate-500 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}`}
+                    >
+                        {driveStatus === 'working' ? <RefreshCw size={16} className="animate-spin" /> : <Upload size={16} />}
+                        <span>সব CV Drive-এ সেভ করুন</span>
+                    </button>
+                    <button
+                        onClick={handleDriveLoadAll}
+                        disabled={driveStatus === 'working'}
+                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm transition shadow ${driveStatus === 'working' ? 'bg-white/10 text-slate-400 cursor-wait' : 'bg-teal-700 hover:bg-teal-600 text-white'}`}
+                    >
+                        {driveStatus === 'working' ? <RefreshCw size={16} className="animate-spin" /> : <Download size={16} />}
+                        <span>Drive থেকে সব CV লোড করুন</span>
+                    </button>
+                </div>
+            </div>
+
             {/* ─── Cloud Sync Card ─── */}
             <div className="bg-gradient-to-br from-indigo-950 to-slate-900 rounded-2xl p-5 shadow-xl border border-indigo-500/30 text-white space-y-4">
                 <div className="flex items-center justify-between flex-wrap gap-3">
@@ -344,12 +619,19 @@ export default function SavedProfiles() {
                                 </div>
                                 <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
                                     <button
-                                        onClick={() => { loadProfile(profile.id); setActiveTab('preview'); }}
+                                        onClick={() => { loadProfile(profile.id); setActiveTab('form'); }}
                                         className="flex-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-600 hover:text-white text-xs font-semibold py-2 px-3 rounded-xl transition flex items-center justify-center gap-1.5">
                                         <FolderOpen size={13} /><span>খুলুন ও এডিট করুন</span>
                                     </button>
                                     <button
-                                        onClick={() => { if (confirm(`"${profile.name}" মুছে ফেলবেন?`)) deleteProfile(profile.id); }}
+                                        onClick={() => {
+                                            if (confirm(`"${profile.name}" মুছে ফেলবেন?`)) {
+                                                deleteProfile(profile.id);
+                                                if (isDriveConnected()) {
+                                                    deleteProfileFromDrive(profile).catch(() => {});
+                                                }
+                                            }
+                                        }}
                                         className="bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white p-2 rounded-xl transition" title="মুছে ফেলুন">
                                         <Trash2 size={14} />
                                     </button>

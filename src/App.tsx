@@ -10,6 +10,7 @@ import DataDashboard from './components/forms/DataDashboard';
 import SavedProfiles from './components/saved/SavedProfiles';
 import AIDocumentScanner from './components/ai/AIDocumentScanner';
 import { exportCVToPDF } from './utils/exportPdf';
+import { getDriveConfig, isDriveConnected, saveProfileToDrive } from './utils/googleDrive';
 import {
   FileText, Palette, Settings, Image as ImageIcon, Download,
   RotateCcw, RotateCw, Database, Sparkles, CheckCircle, RefreshCcw, Bookmark, ScanLine
@@ -214,12 +215,21 @@ const App: React.FC = () => {
           {/* Quick Save CV in header */}
           <button
             className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] uppercase font-bold flex items-center gap-1.5 shadow-md transition"
-            onClick={() => {
-              const name = useCVStore.getState().cvData.personal.name || 'My CV Profile';
-              useCVStore.getState().saveProfile();
-              alert(`"${name}" নাম দিয়ে CV টি সফলভাবে সেভ করা হয়েছে!`);
+            onClick={async () => {
+              const saved = useCVStore.getState().saveProfile();
+              const driveCfg = getDriveConfig();
+              if (isDriveConnected() && driveCfg.autoSync) {
+                try {
+                  await saveProfileToDrive(saved, driveCfg.folderName);
+                  alert(`"${saved.name}" লোকালি এবং Google Drive (${driveCfg.folderName}) ফোল্ডারে সফলভাবে সেভ করা হয়েছে!`);
+                } catch (err: any) {
+                  alert(`"${saved.name}" লোকালি সেভ হয়েছে, তবে Google Drive-এ আপলোড হয়নি: ${err?.message || err}`);
+                }
+              } else {
+                alert(`"${saved.name}" নাম দিয়ে CV টি সফলভাবে সেভ করা হয়েছে!`);
+              }
             }}
-            title="Personal Name দিয়ে এক ক্লিকে সেভ করুন"
+            title="Personal Name দিয়ে এক ক্লিকে সেভ করুন (Google Drive কানেক্ট থাকলে অটো-সিঙ্ক হবে)"
           >
             <Bookmark size={12} />
             Save CV
