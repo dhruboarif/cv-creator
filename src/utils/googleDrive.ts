@@ -142,6 +142,28 @@ async function driveFetch(url: string, init: RequestInit = {}): Promise<Response
     return res;
 }
 
+async function formatDriveError(res: Response, fallbackPrefix: string): Promise<string> {
+    let reason = '';
+    let message = '';
+    try {
+        const data = await res.json();
+        message = data?.error?.message || '';
+        reason = data?.error?.errors?.[0]?.reason || data?.error?.status || '';
+    } catch {
+        message = await res.text().catch(() => '');
+    }
+
+    const lower = `${reason} ${message}`.toLowerCase();
+    if (lower.includes('accessnotconfigured') || lower.includes('service_disabled') || lower.includes('has not been used in project') || lower.includes('is disabled')) {
+        return 'Google Drive API এখনো Enable করা হয়নি! Google Cloud Console → APIs & Services → Library → "Google Drive API" Enable করে ২ মিনিট পর আবার চেষ্টা করুন।';
+    }
+    if (lower.includes('insufficientpermissions') || lower.includes('insufficient permission')) {
+        return 'Google Drive অ্যাক্সেসের অনুমতি দেওয়া হয়নি। আবার "Google Drive Connect করুন" চেপে সব পারমিশন Allow করুন।';
+    }
+    const detail = message || reason || `HTTP ${res.status}`;
+    return `${fallbackPrefix} (${res.status}: ${detail})`;
+}
+
 async function fetchUserEmail(): Promise<string> {
     const res = await driveFetch(`${DRIVE_API}/about?fields=user(emailAddress,displayName)`);
     if (!res.ok) return '';
@@ -224,7 +246,7 @@ export async function ensureDriveFolder(customFolderName?: string): Promise<stri
     const q = `name='${escapeDriveQuery(folderName)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
     const searchRes = await driveFetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=5`);
     if (!searchRes.ok) {
-        throw new Error('Google Drive ফোল্ডার খোঁজা যায়নি।');
+        throw new Error(await formatDriveError(searchRes, 'Google Drive ফোল্ডার খোঁজা যায়নি।'));
     }
     const searchData = await searchRes.json();
     if (Array.isArray(searchData.files) && searchData.files.length > 0) {
@@ -243,8 +265,7 @@ export async function ensureDriveFolder(customFolderName?: string): Promise<stri
         }),
     });
     if (!createRes.ok) {
-        const text = await createRes.text().catch(() => '');
-        throw new Error(`Google Drive ফোল্ডার তৈরি করা যায়নি। ${text}`);
+        throw new Error(await formatDriveError(createRes, 'Google Drive ফোল্ডার তৈরি করা যায়নি।'));
     }
     const created = await createRes.json();
     const newId = created.id as string;
@@ -322,8 +343,7 @@ export async function saveProfileToDrive(
     });
 
     if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        throw new Error(`Google Drive-এ সেভ ব্যর্থ হয়েছে। ${text}`);
+        throw new Error(await formatDriveError(res, 'Google Drive-এ সেভ ব্যর্থ হয়েছে।'));
     }
     const saved = await res.json();
     return {
@@ -352,7 +372,7 @@ export async function loadProfilesFromDrive(folderName?: string): Promise<SavedP
     const q = `'${escapeDriveQuery(folderId)}' in parents and mimeType='application/json' and trashed=false`;
     const listRes = await driveFetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=100`);
     if (!listRes.ok) {
-        throw new Error('Google Drive থেকে ফাইল তালিকা পাওয়া যায়নি।');
+        throw new Error(await formatDriveError(listRes, 'Google Drive থেকে ফাইল তালিকা পাওয়া যায়নি।'));
     }
     const listData = await listRes.json();
     const files: Array<{ id: string; name: string }> = Array.isArray(listData.files) ? listData.files : [];
