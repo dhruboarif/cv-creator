@@ -163,6 +163,16 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                     <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 30 }}>
                         {data.photo ? (
                             <div
+                                data-cv-photo-frame="true"
+                                data-inner-w={132}
+                                data-inner-h={152}
+                                data-inner-radius={4}
+                                data-pos-x={position.x}
+                                data-pos-y={position.y}
+                                data-zoom={data.photoZoom || 1}
+                                data-rotation={data.photoRotation || 0}
+                                data-bg="#0F172A"
+                                data-fit="contain"
                                 style={{
                                     width: 140,
                                     height: 160,
@@ -174,6 +184,9 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                     cursor: isDragging ? 'grabbing' : 'grab',
                                     userSelect: 'none',
                                     boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.3)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
                                 }}
                                 onMouseDown={handleMouseDown}
                                 onMouseMove={handleMouseMove}
@@ -184,18 +197,13 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                 onTouchEnd={handleMouseUp}
                                 onWheel={handleWheel}
                             >
-                                <img
+                                <ProfilePhotoImg
                                     src={data.photo}
-                                    alt="Profile"
-                                    style={{
-                                        width: '100%',
-                                        height: '100%',
-                                        objectFit: 'contain',
-                                        transform: `translate(${position.x}px, ${position.y}px) rotate(${data.photoRotation || 0}deg) scale(${data.photoZoom || 1})`,
-                                        pointerEvents: 'none',
-                                        display: 'block',
-                                    }}
-                                    draggable={false}
+                                    innerW={132}
+                                    innerH={152}
+                                    position={position}
+                                    rotation={data.photoRotation || 0}
+                                    zoom={data.photoZoom || 1}
                                 />
                             </div>
                         ) : (
@@ -479,12 +487,26 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                         position: 'relative',
                     }}>
                         {/* Photo */}
-                        {data.photo ? (
+                        {data.photo ? (() => {
+                            const isRect = template.elements.photo?.shape === 'rectangle';
+                            const outerRadius = isRect ? 8 : 75;
+                            const innerRadius = isRect ? 0 : 67;
+                            return (
                             <div
+                                data-cv-photo-frame="true"
+                                data-inner-w={134}
+                                data-inner-h={134}
+                                data-inner-radius={innerRadius}
+                                data-pos-x={position.x}
+                                data-pos-y={position.y}
+                                data-zoom={data.photoZoom || 1}
+                                data-rotation={data.photoRotation || 0}
+                                data-bg="#0F172A"
+                                data-fit="contain"
                                 style={{
                                     width: 150,
                                     height: 150,
-                                    borderRadius: template.elements.photo?.shape === 'rectangle' ? '8px' : '50%',
+                                    borderRadius: isRect ? '8px' : '50%',
                                     border: `8px solid ${template.colors.background}`,
                                     overflow: 'hidden',
                                     position: 'absolute',
@@ -494,6 +516,10 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                     cursor: isDragging ? 'grabbing' : 'grab',
                                     userSelect: 'none',
                                     flexShrink: 0,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    boxSizing: 'border-box',
                                 }}
                                 onMouseDown={handleMouseDown}
                                 onMouseMove={handleMouseMove}
@@ -504,22 +530,19 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                 onTouchEnd={handleMouseUp}
                                 onWheel={handleWheel}
                                 title="Drag to reposition, mouse wheel scroll to zoom"
+                                data-outer-radius={outerRadius}
                             >
-                                <img
+                                <ProfilePhotoImg
                                     src={data.photo}
-                                    alt="Profile"
-                                    style={{
-                                        width: '100%',
-                                        height: '100%',
-                                        objectFit: 'contain',
-                                        transform: `translate(${position.x}px, ${position.y}px) rotate(${data.photoRotation || 0}deg) scale(${data.photoZoom || 1})`,
-                                        pointerEvents: 'none',
-                                        display: 'block',
-                                    }}
-                                    draggable={false}
+                                    innerW={134}
+                                    innerH={134}
+                                    position={position}
+                                    rotation={data.photoRotation || 0}
+                                    zoom={data.photoZoom || 1}
                                 />
                             </div>
-                        ) : (
+                            );
+                        })() : (
                             <div style={{
                                 width: 150,
                                 height: 150,
@@ -624,12 +647,25 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                     </div>
                     
                     {/* Photo */}
-                    {data.photo ? (
+                    {data.photo ? (() => {
+                        const outerRadius = template.elements.photo?.borderRadius || 20;
+                        const innerRadius = Math.max(0, outerRadius - 4);
+                        return (
                         <div
+                            data-cv-photo-frame="true"
+                            data-inner-w={132}
+                            data-inner-h={132}
+                            data-inner-radius={innerRadius}
+                            data-pos-x={position.x}
+                            data-pos-y={position.y}
+                            data-zoom={data.photoZoom || 1}
+                            data-rotation={data.photoRotation || 0}
+                            data-bg="#0F172A"
+                            data-fit="contain"
                             style={{
                                 width: 140,
                                 height: 140,
-                                borderRadius: template.elements.photo?.borderRadius || 20,
+                                borderRadius: outerRadius,
                                 border: `4px solid ${template.colors.primary}`,
                                 overflow: 'hidden',
                                 position: 'relative',
@@ -638,6 +674,10 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                 userSelect: 'none',
                                 flexShrink: 0,
                                 boxShadow: '0 4px 15px rgba(0,0,0,0.1)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                boxSizing: 'border-box',
                             }}
                             onMouseDown={handleMouseDown}
                             onMouseMove={handleMouseMove}
@@ -649,21 +689,17 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                             onWheel={handleWheel}
                             title="Drag to reposition, mouse wheel scroll to zoom"
                         >
-                            <img
+                            <ProfilePhotoImg
                                 src={data.photo}
-                                alt="Profile"
-                                style={{
-                                    width: '100%',
-                                    height: '100%',
-                                    objectFit: 'contain',
-                                    transform: `translate(${position.x}px, ${position.y}px) rotate(${data.photoRotation || 0}deg) scale(${data.photoZoom || 1})`,
-                                    pointerEvents: 'none',
-                                    display: 'block',
-                                }}
-                                draggable={false}
+                                innerW={132}
+                                innerH={132}
+                                position={position}
+                                rotation={data.photoRotation || 0}
+                                zoom={data.photoZoom || 1}
                             />
                         </div>
-                    ) : (
+                        );
+                    })() : (
                         <div style={{
                             width: 140,
                             height: 140,
@@ -734,6 +770,16 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                     }}>
                         {data.photo ? (
                             <div
+                                data-cv-photo-frame="true"
+                                data-inner-w={138}
+                                data-inner-h={138}
+                                data-inner-radius={69}
+                                data-pos-x={position.x}
+                                data-pos-y={position.y}
+                                data-zoom={data.photoZoom || 1}
+                                data-rotation={data.photoRotation || 0}
+                                data-bg="#0F172A"
+                                data-fit="contain"
                                 style={{
                                     width: 150,
                                     height: 150,
@@ -744,6 +790,10 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                     cursor: isDragging ? 'grabbing' : 'grab',
                                     userSelect: 'none',
                                     boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    boxSizing: 'border-box',
                                 }}
                                 onMouseDown={handleMouseDown}
                                 onMouseMove={handleMouseMove}
@@ -755,18 +805,13 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                 onWheel={handleWheel}
                                 title="Drag to reposition, mouse wheel scroll to zoom"
                             >
-                                <img
+                                <ProfilePhotoImg
                                     src={data.photo}
-                                    alt="Profile"
-                                    style={{
-                                        width: '100%',
-                                        height: '100%',
-                                        objectFit: 'contain',
-                                        transform: `translate(${position.x}px, ${position.y}px) rotate(${data.photoRotation || 0}deg) scale(${data.photoZoom || 1})`,
-                                        pointerEvents: 'none',
-                                        display: 'block',
-                                    }}
-                                    draggable={false}
+                                    innerW={138}
+                                    innerH={138}
+                                    position={position}
+                                    rotation={data.photoRotation || 0}
+                                    zoom={data.photoZoom || 1}
                                 />
                             </div>
                         ) : (
@@ -818,18 +863,35 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                     padding: `${24 + topSpacing}px 0 24px 0`,
                                     flexShrink: 0,
                                 }}>
-                                    {data.photo ? (
+                                    {data.photo ? (() => {
+                                        const isRect = template.elements.photo?.shape === 'rectangle';
+                                        const innerRadius = isRect ? 4 : 91;
+                                        return (
                                         <div
+                                            data-cv-photo-frame="true"
+                                            data-inner-w={182}
+                                            data-inner-h={182}
+                                            data-inner-radius={innerRadius}
+                                            data-pos-x={position.x}
+                                            data-pos-y={position.y}
+                                            data-zoom={data.photoZoom || 1}
+                                            data-rotation={data.photoRotation || 0}
+                                            data-bg="#0F172A"
+                                            data-fit="contain"
                                             style={{
                                                 width: 190,
                                                 height: 190,
-                                                borderRadius: template.elements.photo?.shape === 'rectangle' ? '8px' : '50%',
+                                                borderRadius: isRect ? '8px' : '50%',
                                                 border: '4px solid #FFFFFF',
                                                 overflow: 'hidden',
                                                 position: 'relative',
                                                 backgroundColor: '#0F172A',
                                                 cursor: isDragging ? 'grabbing' : 'grab',
                                                 userSelect: 'none',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                boxSizing: 'border-box',
                                             }}
                                             onMouseDown={handleMouseDown}
                                             onMouseMove={handleMouseMove}
@@ -841,21 +903,17 @@ const CVRenderer: React.FC<CVRendererProps> = ({ data, template, scale = 1, page
                                             onWheel={handleWheel}
                                             title="Drag to reposition, mouse wheel scroll to zoom"
                                         >
-                                            <img
+                                            <ProfilePhotoImg
                                                 src={data.photo}
-                                                alt="Profile"
-                                                style={{
-                                                    width: '100%',
-                                                    height: '100%',
-                                                    objectFit: 'contain',
-                                                    transform: `translate(${position.x}px, ${position.y}px) rotate(${data.photoRotation || 0}deg) scale(${data.photoZoom || 1})`,
-                                                    pointerEvents: 'none',
-                                                    display: 'block',
-                                                }}
-                                                draggable={false}
+                                                innerW={182}
+                                                innerH={182}
+                                                position={position}
+                                                rotation={data.photoRotation || 0}
+                                                zoom={data.photoZoom || 1}
                                             />
                                         </div>
-                                    ) : (
+                                        );
+                                    })() : (
                                         <div style={{
                                             width: 190,
                                             height: 190,
@@ -1304,12 +1362,72 @@ function SectionTitle({ text, fonts, lineColor, color }: { text: string; fonts: 
     );
 }
 
+function ProfilePhotoImg({
+    src,
+    innerW,
+    innerH,
+    position,
+    rotation,
+    zoom,
+}: {
+    src: string;
+    innerW: number;
+    innerH: number;
+    position: { x: number; y: number };
+    rotation: number;
+    zoom: number;
+}) {
+    const [natSize, setNatSize] = useState<{ w: number; h: number } | null>(null);
+
+    let drawW: number | undefined;
+    let drawH: number | undefined;
+    if (natSize && natSize.w > 0 && natSize.h > 0) {
+        const imgRatio = natSize.w / natSize.h;
+        const boxRatio = innerW / innerH;
+        if (imgRatio > boxRatio) {
+            drawW = innerW;
+            drawH = innerW / imgRatio;
+        } else {
+            drawH = innerH;
+            drawW = innerH * imgRatio;
+        }
+    }
+
+    return (
+        <img
+            src={src}
+            alt="Profile"
+            onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                    setNatSize({ w: img.naturalWidth, h: img.naturalHeight });
+                }
+            }}
+            style={{
+                width: drawW !== undefined ? `${drawW}px` : 'auto',
+                height: drawH !== undefined ? `${drawH}px` : 'auto',
+                maxWidth: drawW !== undefined ? 'none' : '100%',
+                maxHeight: drawH !== undefined ? 'none' : '100%',
+                flexShrink: 0,
+                transform: `translate(${position.x}px, ${position.y}px) rotate(${rotation}deg) scale(${zoom})`,
+                transformOrigin: 'center center',
+                pointerEvents: 'none',
+                display: 'block',
+            }}
+            draggable={false}
+        />
+    );
+}
+
 function ContactItem({ icon, text, color }: { icon: React.ReactNode; text: string; color?: string }) {
     const { fontSizeModifier } = useCVStore();
     const fontSize = 10 + fontSizeModifier;
+    const lineH = Math.round(fontSize * 1.5);
+    const iconSize = 10;
+    const iconTop = Math.max(0, Math.round((lineH - iconSize) / 2));
     return (
-        <div style={{ display: 'table', width: '100%', fontSize, lineHeight: 1.5, color: color || 'inherit' }}>
-            <div style={{ display: 'table-cell', width: 22, verticalAlign: 'top', paddingTop: 1, color: color || 'inherit' }}>
+        <div style={{ display: 'table', width: '100%', fontSize, lineHeight: `${lineH}px`, color: color || 'inherit' }}>
+            <div style={{ display: 'table-cell', width: 20, verticalAlign: 'top', paddingTop: iconTop, lineHeight: 0, color: color || 'inherit' }}>
                 {icon}
             </div>
             <div style={{ display: 'table-cell', verticalAlign: 'top', wordBreak: 'break-word' }}>
@@ -1321,9 +1439,11 @@ function ContactItem({ icon, text, color }: { icon: React.ReactNode; text: strin
 
 function BulletItem({ text, color }: { text: React.ReactNode; color?: string }) {
     const { fontSizeModifier } = useCVStore();
+    const fontSize = 10 + fontSizeModifier;
+    const lineH = Math.round(fontSize * 1.5);
     return (
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 10 + fontSizeModifier, lineHeight: 1.5, color: color || 'inherit' }}>
-            <span style={{ flexShrink: 0, marginTop: 2, fontSize: 8, paddingLeft: 2, color: color || 'inherit' }}>•</span>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize, lineHeight: `${lineH}px`, color: color || 'inherit' }}>
+            <span style={{ flexShrink: 0, fontSize: 8, lineHeight: `${lineH}px`, paddingLeft: 2, color: color || 'inherit' }}>•</span>
             <span style={{ wordBreak: 'break-word', flex: 1 }}>{text}</span>
         </div>
     );

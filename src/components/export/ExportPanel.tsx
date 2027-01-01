@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { useCVStore } from '../../store/cvStore';
-import { jsPDF } from 'jspdf';
-import html2canvas from 'html2canvas';
 import { saveAs } from 'file-saver';
 import { Document, Packer, Paragraph, HeadingLevel, AlignmentType } from 'docx';
 import { FileText, Image as ImageIcon, Printer, FileDown, ArrowRight } from 'lucide-react';
 import CVRenderer from '../../renderer/CVRenderer';
+import { captureCVElement, exportCVToPDF } from '../../utils/exportPdf';
 
 const ExportPanel: React.FC = () => {
     const { cvData, templates, currentTemplateId, pagesCount } = useCVStore();
@@ -15,51 +14,7 @@ const ExportPanel: React.FC = () => {
     const handleExportPDF = async () => {
         setDownloading(true);
         try {
-            // Wait for all web fonts to load to prevent html2canvas text scrambling/overlapping
-            await document.fonts.ready;
-
-            const a4Width = activeTemplate.pageSize.width; // 794
-            const a4Height = activeTemplate.pageSize.height; // 1123
-
-            // Generate PDF at the original intended unscaled pixel size
-            const pdf = new jsPDF({
-                orientation: 'portrait',
-                unit: 'px',
-                format: [a4Width, a4Height],
-            });
-
-            // Page 1
-            const page1El = document.getElementById('cv-render-page-1');
-            if (!page1El) {
-                alert('Page 1 render target not found.');
-                return;
-            }
-            const canvas1 = await html2canvas(page1El, {
-                scale: 2, // High-res internal rendering scale
-                useCORS: true,
-                allowTaint: true,
-                backgroundColor: activeTemplate.colors.background,
-            });
-            const imgData1 = canvas1.toDataURL('image/jpeg', 1.0);
-            pdf.addImage(imgData1, 'JPEG', 0, 0, a4Width, a4Height);
-
-            // Page 2
-            if (pagesCount === 2) {
-                const page2El = document.getElementById('cv-render-page-2');
-                if (page2El) {
-                    pdf.addPage([a4Width, a4Height], 'portrait');
-                    const canvas2 = await html2canvas(page2El, {
-                        scale: 2,
-                        useCORS: true,
-                        allowTaint: true,
-                        backgroundColor: activeTemplate.colors.background,
-                    });
-                    const imgData2 = canvas2.toDataURL('image/jpeg', 1.0);
-                    pdf.addImage(imgData2, 'JPEG', 0, 0, a4Width, a4Height);
-                }
-            }
-
-            pdf.save(`${cvData.personal.name.replace(/\s+/g, '_') || 'CV'}.pdf`);
+            await exportCVToPDF(activeTemplate, pagesCount, cvData.personal.name);
         } catch (e) {
             console.error('PDF Generation failed:', e);
             alert('Could not export PDF. Please verify parameters.');
@@ -143,9 +98,9 @@ const ExportPanel: React.FC = () => {
     };
 
     const handleExportImage = async (format: 'png' | 'jpeg') => {
-        const element = document.getElementById('cv-render-target');
+        const element = document.getElementById('cv-render-page-1') || document.getElementById('cv-render-target');
         if (!element) return;
-        const canvas = await html2canvas(element, { scale: 2 });
+        const canvas = await captureCVElement(element, activeTemplate.colors.background, 2);
         const dataUrl = canvas.toDataURL(`image/${format}`, 0.95);
         const link = document.createElement('a');
         link.href = dataUrl;

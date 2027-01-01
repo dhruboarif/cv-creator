@@ -5,12 +5,11 @@ import CVRenderer from './renderer/CVRenderer';
 import TemplateSelector from './components/templates/TemplateSelector';
 import TemplateVisualEditor from './components/editor/TemplateVisualEditor';
 import PhotoEditor from './components/photo/PhotoEditor';
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 import ExportPanel from './components/export/ExportPanel';
 import DataDashboard from './components/forms/DataDashboard';
 import SavedProfiles from './components/saved/SavedProfiles';
 import AIDocumentScanner from './components/ai/AIDocumentScanner';
+import { exportCVToPDF } from './utils/exportPdf';
 import {
   FileText, Palette, Settings, Image as ImageIcon, Download,
   RotateCcw, RotateCw, Database, Sparkles, CheckCircle, RefreshCcw, Bookmark, ScanLine
@@ -48,49 +47,7 @@ const App: React.FC = () => {
   const handleQuickExport = async () => {
     setIsExporting(true);
     try {
-      await document.fonts.ready;
-
-      const a4Width = activeTemplate.pageSize.width; // 794
-      const a4Height = activeTemplate.pageSize.height; // 1123
-
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'px',
-        format: [a4Width, a4Height],
-      });
-
-      // Page 1
-      const page1El = document.getElementById('cv-render-page-1');
-      if (!page1El) {
-        alert('Page 1 render target not found.');
-        return;
-      }
-      const canvas1 = await html2canvas(page1El, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: activeTemplate.colors.background,
-      });
-      const imgData1 = canvas1.toDataURL('image/jpeg', 1.0);
-      pdf.addImage(imgData1, 'JPEG', 0, 0, a4Width, a4Height);
-
-      // Page 2
-      if (pagesCount === 2) {
-        const page2El = document.getElementById('cv-render-page-2');
-        if (page2El) {
-          pdf.addPage([a4Width, a4Height], 'portrait');
-          const canvas2 = await html2canvas(page2El, {
-            scale: 2,
-            useCORS: true,
-            allowTaint: true,
-            backgroundColor: activeTemplate.colors.background,
-          });
-          const imgData2 = canvas2.toDataURL('image/jpeg', 1.0);
-          pdf.addImage(imgData2, 'JPEG', 0, 0, a4Width, a4Height);
-        }
-      }
-
-      pdf.save(`${cvData.personal.name.replace(/\s+/g, '_') || 'CV'}.pdf`);
+      await exportCVToPDF(activeTemplate, pagesCount, cvData.personal.name);
     } catch (e) {
       console.error(e);
       alert('Quick export failed. Check console.');

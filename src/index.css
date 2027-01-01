@@ -23,6 +23,16 @@
   box-sizing: border-box;
 }
 
+/* Fix html2canvas FontMetrics baseline bug caused by Tailwind v4 preflight `img { display: block }`.
+   html2canvas creates a hidden <div> on <body> containing a <span> and a 1x1 <img> to measure font
+   baseline via img.offsetTop. With `display: block`, the <img> wraps to a new line, shifting all
+   PDF text downward relative to SVG icons and bullets. */
+body > div[style*="visibility: hidden"] > img {
+  display: inline !important;
+  max-width: none !important;
+  height: 1px !important;
+}
+
 body {
   font-family: var(--font-sans);
   background: linear-gradient(135deg, #0F172A 0%, #1E293B 50%, #0F172A 100%);
