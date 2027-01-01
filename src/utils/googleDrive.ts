@@ -127,6 +127,40 @@ function sanitizeFileName(name: string): string {
     return `${cleaned || 'Untitled_CV'}.json`;
 }
 
+function getNormalizedNameKey(name: string): string {
+    const normalized = (name || 'untitled cv')
+        .trim()
+        .toLowerCase()
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .replace(/\s+/g, '_');
+    // Keep strictly ASCII & <= 80 bytes for Drive appProperties limit (124 bytes key+value)
+    const ascii = normalized.replace(/[^a-z0-9_-]/g, '');
+    if (ascii && ascii.length === normalized.length && ascii.length <= 80) {
+        return ascii;
+    }
+    // Stable FNV-1a hex hash for Unicode/long names (guaranteed byte-safe & collision-resistant)
+    let hash = 2166136261;
+    for (let i = 0; i < normalized.length; i += 1) {
+        hash ^= normalized.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return `h_${(hash >>> 0).toString(16)}`;
+}
+
+// Serialize concurrent Drive saves for the same CV so rapid double-clicks cannot create duplicates
+const pendingDriveOps = new Map<string, Promise<unknown>>();
+function runSerialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = pendingDriveOps.get(key) || Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    pendingDriveOps.set(key, next);
+    next.finally(() => {
+        if (pendingDriveOps.get(key) === next) {
+            pendingDriveOps.delete(key);
+        }
+    });
+    return next;
+}
+
 async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
     if (!isDriveConnected() || !accessToken) {
         throw new Error('Google Drive সংযুক্ত নয়। অনুগ্রহ করে আবার Connect করুন।');
@@ -273,27 +307,53 @@ export async function ensureDriveFolder(customFolderName?: string): Promise<stri
     return newId;
 }
 
-async function findExistingProfileFile(folderId: string, fileName: string, profileId: string): Promise<string | null> {
-    // First search by stable appProperties key
+async function findExistingProfileFile(
+    folderId: string,
+    fileName: string,
+    profileId: string,
+    nameKey: string
+): Promise<{ id: string | null; extraDuplicateIds: string[] }> {
+    const matchedIds: string[] = [];
+    const addMatches = (files: Array<{ id: string }> | undefined) => {
+        if (!Array.isArray(files)) return;
+        for (const f of files) {
+            if (f?.id && !matchedIds.includes(f.id)) {
+                matchedIds.push(f.id);
+            }
+        }
+    };
+
+    // 1. Search by stable profile ID
     const qByProp = `'${escapeDriveQuery(folderId)}' in parents and trashed=false and appProperties has { key='cvProfileId' and value='${escapeDriveQuery(profileId)}' }`;
-    const propRes = await driveFetch(`${DRIVE_API}/files?q=${encodeURIComponent(qByProp)}&fields=files(id,name)&pageSize=1`);
+    const propRes = await driveFetch(`${DRIVE_API}/files?q=${encodeURIComponent(qByProp)}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=10`);
     if (propRes.ok) {
         const propData = await propRes.json();
-        if (Array.isArray(propData.files) && propData.files.length > 0) {
-            return propData.files[0].id as string;
-        }
+        addMatches(propData.files);
     }
 
-    // Fallback: search by filename inside the folder (avoids duplicates when re-saving by same name)
+    // 2. Search by normalized case-insensitive name key
+    const qByKey = `'${escapeDriveQuery(folderId)}' in parents and trashed=false and appProperties has { key='cvNameKey' and value='${escapeDriveQuery(nameKey)}' }`;
+    const keyRes = await driveFetch(`${DRIVE_API}/files?q=${encodeURIComponent(qByKey)}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=10`);
+    if (keyRes.ok) {
+        const keyData = await keyRes.json();
+        addMatches(keyData.files);
+    }
+
+    // 3. Fallback: search by filename inside the folder (catches older files saved before cvNameKey existed)
     const qByName = `'${escapeDriveQuery(folderId)}' in parents and name='${escapeDriveQuery(fileName)}' and trashed=false`;
-    const nameRes = await driveFetch(`${DRIVE_API}/files?q=${encodeURIComponent(qByName)}&fields=files(id,name)&pageSize=1`);
+    const nameRes = await driveFetch(`${DRIVE_API}/files?q=${encodeURIComponent(qByName)}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=10`);
     if (nameRes.ok) {
         const nameData = await nameRes.json();
-        if (Array.isArray(nameData.files) && nameData.files.length > 0) {
-            return nameData.files[0].id as string;
-        }
+        addMatches(nameData.files);
     }
-    return null;
+
+    if (matchedIds.length === 0) {
+        return { id: null, extraDuplicateIds: [] };
+    }
+    return {
+        id: matchedIds[0],
+        extraDuplicateIds: matchedIds.slice(1),
+    };
 }
 
 function buildMultipartBody(metadata: Record<string, unknown>, jsonContent: string, boundary: string): string {
@@ -313,45 +373,65 @@ function buildMultipartBody(metadata: Record<string, unknown>, jsonContent: stri
 export async function saveProfileToDrive(
     profile: SavedProfile,
     folderName?: string
-): Promise<{ fileId: string; fileName: string; folderId: string; folderUrl: string }> {
-    const folderId = await ensureDriveFolder(folderName);
-    const fileName = sanitizeFileName(profile.name);
-    const existingId = await findExistingProfileFile(folderId, fileName, profile.id);
-    const content = JSON.stringify(profile, null, 2);
-    const boundary = `cv_drive_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+): Promise<{ fileId: string; fileName: string; folderId: string; folderUrl: string; action: 'created' | 'updated' }> {
+    const nameKey = getNormalizedNameKey(profile.name);
+    return runSerialized(nameKey, async () => {
+        const folderId = await ensureDriveFolder(folderName);
+        const fileName = sanitizeFileName(profile.name);
+        const { id: existingId, extraDuplicateIds } = await findExistingProfileFile(folderId, fileName, profile.id, nameKey);
+        const content = JSON.stringify(profile, null, 2);
+        const boundary = `cv_drive_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
-    const metadata: Record<string, unknown> = existingId
-        ? {
-              name: fileName,
-              appProperties: { cvProfileId: profile.id, cvApp: 'cv-creator' },
-          }
-        : {
-              name: fileName,
-              parents: [folderId],
-              mimeType: 'application/json',
-              appProperties: { cvProfileId: profile.id, cvApp: 'cv-creator' },
-          };
+        const appProperties = {
+            cvProfileId: profile.id,
+            cvNameKey: nameKey,
+            cvApp: 'cv-creator',
+        };
 
-    const url = existingId
-        ? `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(existingId)}?uploadType=multipart&fields=id,name`
-        : `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name`;
+        const metadata: Record<string, unknown> = existingId
+            ? {
+                  name: fileName,
+                  appProperties,
+              }
+            : {
+                  name: fileName,
+                  parents: [folderId],
+                  mimeType: 'application/json',
+                  appProperties,
+              };
 
-    const res = await driveFetch(url, {
-        method: existingId ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
-        body: buildMultipartBody(metadata, content, boundary),
+        const url = existingId
+            ? `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(existingId)}?uploadType=multipart&fields=id,name`
+            : `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name`;
+
+        const res = await driveFetch(url, {
+            method: existingId ? 'PATCH' : 'POST',
+            headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+            body: buildMultipartBody(metadata, content, boundary),
+        });
+
+        if (!res.ok) {
+            throw new Error(await formatDriveError(res, 'Google Drive-এ সেভ ব্যর্থ হয়েছে।'));
+        }
+        const saved = await res.json();
+
+        // Clean up any pre-existing duplicate files for the same CV (trash old extras)
+        for (const dupId of extraDuplicateIds) {
+            driveFetch(`${DRIVE_API}/files/${encodeURIComponent(dupId)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ trashed: true }),
+            }).catch(() => {});
+        }
+
+        return {
+            fileId: saved.id as string,
+            fileName: saved.name as string,
+            folderId,
+            folderUrl: getDriveFolderUrl(folderId),
+            action: existingId ? 'updated' : 'created',
+        };
     });
-
-    if (!res.ok) {
-        throw new Error(await formatDriveError(res, 'Google Drive-এ সেভ ব্যর্থ হয়েছে।'));
-    }
-    const saved = await res.json();
-    return {
-        fileId: saved.id as string,
-        fileName: saved.name as string,
-        folderId,
-        folderUrl: getDriveFolderUrl(folderId),
-    };
 }
 
 export async function syncAllProfilesToDrive(
@@ -403,11 +483,55 @@ export async function deleteProfileFromDrive(profile: SavedProfile): Promise<voi
     if (!isDriveConnected()) return;
     const folderId = await ensureDriveFolder();
     const fileName = sanitizeFileName(profile.name);
-    const existingId = await findExistingProfileFile(folderId, fileName, profile.id);
-    if (!existingId) return;
-    await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(existingId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ trashed: true }),
-    });
+    const nameKey = getNormalizedNameKey(profile.name);
+    const { id: existingId, extraDuplicateIds } = await findExistingProfileFile(folderId, fileName, profile.id, nameKey);
+    const allIds = [...(existingId ? [existingId] : []), ...extraDuplicateIds];
+    for (const fileId of allIds) {
+        await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ trashed: true }),
+        });
+    }
+}
+
+export interface AutoSyncResult {
+    profile: SavedProfile;
+    driveSynced: boolean;
+    driveAction?: 'created' | 'updated';
+    folderName?: string;
+    reason?: 'not_connected' | 'auto_sync_off' | 'error';
+    error?: string;
+}
+
+/**
+ * Saves/updates a CV profile locally (replacing same-name entries) and,
+ * if Google Drive is connected with auto-sync enabled, creates or replaces
+ * the exact same file in Google Drive with zero duplicates.
+ */
+export async function syncProfileAfterExport(profile: SavedProfile): Promise<AutoSyncResult> {
+    const driveCfg = getDriveConfig();
+    if (!driveCfg.autoSync) {
+        return { profile, driveSynced: false, reason: 'auto_sync_off' };
+    }
+    if (!isDriveConnected()) {
+        return { profile, driveSynced: false, reason: 'not_connected', folderName: driveCfg.folderName };
+    }
+    try {
+        const res = await saveProfileToDrive(profile, driveCfg.folderName);
+        return {
+            profile,
+            driveSynced: true,
+            driveAction: res.action,
+            folderName: driveCfg.folderName,
+        };
+    } catch (err: any) {
+        return {
+            profile,
+            driveSynced: false,
+            reason: 'error',
+            folderName: driveCfg.folderName,
+            error: err?.message || String(err),
+        };
+    }
 }

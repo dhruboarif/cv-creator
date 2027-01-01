@@ -123,15 +123,25 @@ export const useCVStore = create<CVStore>()(
             saveProfile: (name?: string) => {
                 const cvName = get().cvData.personal.name?.trim();
                 const profileName = (name && name.trim()) || cvName || 'Untitled CV Profile';
+                const normalized = profileName.replace(/\s+/g, ' ').trim().toLowerCase();
+                const existing = get().savedProfiles.find(
+                    (p) => p.name.replace(/\s+/g, ' ').trim().toLowerCase() === normalized
+                );
                 const newProfile: SavedProfile = {
-                    id: uuid(),
+                    // Reuse existing id so Google Drive updates the exact same file instead of creating duplicates
+                    id: existing?.id || uuid(),
                     name: profileName,
                     updatedAt: new Date().toLocaleString('bn-BD', { dateStyle: 'medium', timeStyle: 'short' }),
                     currentTemplateId: get().currentTemplateId,
                     cvData: JSON.parse(JSON.stringify(get().cvData)),
                 };
                 set((state) => ({
-                    savedProfiles: [newProfile, ...state.savedProfiles.filter((p) => p.name.toLowerCase() !== profileName.toLowerCase())],
+                    savedProfiles: [
+                        newProfile,
+                        ...state.savedProfiles.filter(
+                            (p) => p.id !== newProfile.id && p.name.replace(/\s+/g, ' ').trim().toLowerCase() !== normalized
+                        ),
+                    ],
                 }));
                 return newProfile;
             },

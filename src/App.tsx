@@ -10,7 +10,7 @@ import DataDashboard from './components/forms/DataDashboard';
 import SavedProfiles from './components/saved/SavedProfiles';
 import AIDocumentScanner from './components/ai/AIDocumentScanner';
 import { exportCVToPDF } from './utils/exportPdf';
-import { getDriveConfig, isDriveConnected, saveProfileToDrive } from './utils/googleDrive';
+import { syncProfileAfterExport } from './utils/googleDrive';
 import {
   FileText, Palette, Settings, Image as ImageIcon, Download,
   RotateCcw, RotateCw, Database, Sparkles, CheckCircle, RefreshCcw, Bookmark, ScanLine
@@ -44,11 +44,37 @@ const App: React.FC = () => {
   const activeTemplate = templates.find((t) => t.id === currentTemplateId) || templates[0];
 
   const [isExporting, setIsExporting] = useState(false);
+  const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
+  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    setToast({ text, type });
+    setTimeout(() => {
+      setToast((curr) => (curr?.text === text ? null : curr));
+    }, 5000);
+  };
+
+  const runSaveAndDriveSync = async (actionLabel: string) => {
+    const saved = useCVStore.getState().saveProfile();
+    const res = await syncProfileAfterExport(saved);
+    if (res.driveSynced) {
+      const verb = res.driveAction === 'updated' ? 'আপডেট (রিপ্লেস)' : 'সেভ';
+      showToast(`"${saved.name}" ${actionLabel} এবং Google Drive (${res.folderName}) ফোল্ডারে ${verb} হয়েছে!`, 'success');
+    } else if (res.reason === 'error') {
+      showToast(`"${saved.name}" লোকালি সেভ হয়েছে, কিন্তু Drive সিঙ্ক ব্যর্থ: ${res.error}`, 'error');
+    } else if (res.reason === 'not_connected') {
+      showToast(`"${saved.name}" লোকালি সেভ হয়েছে। Google Drive-এ অটো-সেভ করতে "Saved CVs (Drive)" থেকে Connect করুন।`, 'success');
+    } else {
+      showToast(`"${saved.name}" লোকালি সেভ হয়েছে।`, 'success');
+    }
+  };
 
   const handleQuickExport = async () => {
     setIsExporting(true);
     try {
-      await exportCVToPDF(activeTemplate, pagesCount, cvData.personal.name);
+      const ok = await exportCVToPDF(activeTemplate, pagesCount, cvData.personal.name);
+      if (ok) {
+        await runSaveAndDriveSync('PDF ডাউনলোড');
+      }
     } catch (e) {
       console.error(e);
       alert('Quick export failed. Check console.');
@@ -188,20 +214,9 @@ const App: React.FC = () => {
             <button
               className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] uppercase font-bold whitespace-nowrap flex items-center gap-1.5 shadow-md transition"
               onClick={async () => {
-                const saved = useCVStore.getState().saveProfile();
-                const driveCfg = getDriveConfig();
-                if (isDriveConnected() && driveCfg.autoSync) {
-                  try {
-                    await saveProfileToDrive(saved, driveCfg.folderName);
-                    alert(`"${saved.name}" লোকালি এবং Google Drive (${driveCfg.folderName}) ফোল্ডারে সফলভাবে সেভ করা হয়েছে!`);
-                  } catch (err: any) {
-                    alert(`"${saved.name}" লোকালি সেভ হয়েছে, তবে Google Drive-এ আপলোড হয়নি: ${err?.message || err}`);
-                  }
-                } else {
-                  alert(`"${saved.name}" নাম দিয়ে CV টি সফলভাবে সেভ করা হয়েছে!`);
-                }
+                await runSaveAndDriveSync('লোকালি সেভ');
               }}
-              title="Personal Name দিয়ে এক ক্লিকে সেভ করুন (Google Drive কানেক্ট থাকলে অটো-সিঙ্ক হবে)"
+              title="Personal Name দিয়ে এক ক্লিকে সেভ করুন (Google Drive কানেক্ট থাকলে আগেরটা রিপ্লেস করে আপডেট হবে)"
             >
               <Bookmark size={12} />
               Save CV
@@ -408,6 +423,11 @@ const App: React.FC = () => {
           </div>
         </div>
       </main>
+      {toast && (
+        <div className={`toast ${toast.type}`}>
+          <span>{toast.text}</span>
+        </div>
+      )}
     </div>
   );
 };
