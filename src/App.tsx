@@ -154,7 +154,7 @@ const App: React.FC = () => {
             { id: 'templates', label: 'Template Selector', icon: Palette },
             { id: 'form', label: 'CV Content Form', icon: FileText },
             { id: 'ai-scan', label: 'AI Auto Fill', icon: ScanLine, special: true },
-            { id: 'saved', label: 'Saved CVs', icon: Bookmark },
+            { id: 'saved', label: 'Saved CVs (Drive)', icon: Bookmark },
             { id: 'editor', label: 'Template Editor', icon: Settings },
             { id: 'photo', label: 'Photo & Shape', icon: ImageIcon },
             { id: 'data', label: 'Spreadsheets & CSV', icon: Database },
