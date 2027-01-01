@@ -230,9 +230,9 @@ const App: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden">
+    <div className="app-shell flex flex-col h-screen overflow-hidden">
       {/* Dynamic Modern Glass Header */}
-      <header className="border-b border-white/10 bg-slate-950/90 backdrop-blur-md flex flex-col px-4 py-2 gap-2 z-50 flex-shrink-0">
+      <header className="no-print border-b border-white/10 bg-slate-950/90 backdrop-blur-md flex flex-col px-4 py-2 gap-2 z-50 flex-shrink-0">
         {/* Top Row: Brand & Quick Actions */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div
@@ -411,7 +411,7 @@ const App: React.FC = () => {
       {/* Main Workspace split panel layout */}
       <main className="flex-1 flex overflow-hidden">
         {/* Left Column: Form controllers or Editor panels */}
-        <div className="w-1/2 flex flex-col border-r border-white/5 bg-slate-900/60 overflow-hidden">
+        <div className="no-print w-1/2 flex flex-col border-r border-white/5 bg-slate-900/60 overflow-hidden">
           <div className="flex-1 overflow-hidden overflow-y-auto">
             {activeTab === 'templates' && <TemplateSelector />}
             {activeTab === 'form' && <CVForm />}
@@ -430,7 +430,7 @@ const App: React.FC = () => {
 
         {/* Right Column: High-fidelity print-preview simulator */}
         <div id="preview-container" className="w-1/2 bg-slate-950/60 overflow-y-auto px-8 pb-8 pt-0 flex flex-col items-center gap-6">
-          <div className="w-full max-w-[794px] glass-card p-4 flex flex-col xl:flex-row items-center justify-between gap-4 border-x border-b border-white/10 rounded-b-xl bg-slate-900/80 backdrop-blur-xl sticky top-0 z-50 shadow-2xl">
+          <div className="no-print w-full max-w-[794px] glass-card p-4 flex flex-col xl:flex-row items-center justify-between gap-4 border-x border-b border-white/10 rounded-b-xl bg-slate-900/80 backdrop-blur-xl sticky top-0 z-50 shadow-2xl">
             <div className="flex flex-col gap-1 items-start w-full xl:w-auto">
               <span className="text-xs text-accent font-bold uppercase tracking-wider">Output Preview Settings</span>
               <span className="text-[10px] text-slate-400">Live adjustments and quick export</span>
@@ -506,10 +506,10 @@ const App: React.FC = () => {
 
             </div>
           </div>
-          <div className="flex flex-col gap-6 select-none shadow-2xl items-center pb-12">
+          <div className="print-pages-wrapper flex flex-col gap-6 select-none shadow-2xl items-center pb-12">
             {/* Page 1 */}
             <div
-              className="border border-white/10 rounded-lg overflow-hidden bg-white relative"
+              className="print-page-slot border border-white/10 rounded-lg overflow-hidden bg-white relative"
               style={{
                 height: activeTemplate.pageSize.height,
                 width: activeTemplate.pageSize.width,
@@ -521,7 +521,7 @@ const App: React.FC = () => {
             {/* Page 2 */}
             {pagesCount === 2 && (
               <div
-                className="border border-white/10 rounded-lg overflow-hidden bg-white relative animate-fade-in"
+                className="print-page-slot border border-white/10 rounded-lg overflow-hidden bg-white relative animate-fade-in"
                 style={{
                   height: activeTemplate.pageSize.height,
                   width: activeTemplate.pageSize.width,

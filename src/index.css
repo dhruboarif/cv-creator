@@ -434,18 +434,93 @@ body {
   overflow-y: auto;
 }
 
-/* Print styles */
+/* Print styles — produces crisp A4 vector PDFs with real selectable/searchable text */
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
 @media print {
+  html,
   body {
+    width: 210mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: white !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
-  .no-print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print,
+  .toast,
+  .modal-overlay {
     display: none !important;
   }
 
-  .cv-page {
-    box-shadow: none !important;
+  #root,
+  .app-shell,
+  main,
+  #preview-container {
+    display: block !important;
+    position: static !important;
+    width: 210mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
     margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: white !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+
+  .print-pages-wrapper {
+    display: block !important;
+    width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .print-page-slot {
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    animation: none !important;
+  }
+
+  .print-page-slot:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  .cv-page {
+    width: 210mm !important;
+    height: 297mm !important;
+    transform: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    overflow: hidden !important;
   }
 }

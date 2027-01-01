@@ -162,9 +162,25 @@ const ExportPanel: React.FC = () => {
         await autoSaveToDrive('DOCX');
     };
 
-    const handlePrint = () => {
-        void autoSaveToDrive('Print');
+    const handlePrint = async () => {
+        // Save & auto-sync to Google Drive (non-blocking if disconnected)
+        void autoSaveToDrive('Vector PDF');
+        // Ensure web fonts finish loading so printed vector text matches preview
+        try {
+            await document.fonts.ready;
+        } catch {
+            // ignore
+        }
+        const prevTitle = document.title;
+        const safeName = (cvData.personal.name || 'CV').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_');
+        document.title = safeName || 'CV';
+        const restoreTitle = () => {
+            document.title = prevTitle;
+            window.removeEventListener('afterprint', restoreTitle);
+        };
+        window.addEventListener('afterprint', restoreTitle);
         window.print();
+        setTimeout(restoreTitle, 3000);
     };
 
     const handleExportImage = async (format: 'png' | 'jpeg') => {
@@ -267,17 +283,19 @@ const ExportPanel: React.FC = () => {
                     </div>
 
                     <div
-                        className="glass-card p-5 cursor-pointer hover:border-accent/40 hover:bg-slate-900/60 transition-all flex items-center gap-4"
+                        className="glass-card p-5 cursor-pointer border-emerald-500/40 bg-emerald-500/5 hover:border-emerald-400 hover:bg-emerald-500/10 transition-all flex items-center gap-4"
                         onClick={handlePrint}
                     >
-                        <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-lg">
+                        <div className="p-3 bg-emerald-500/15 text-emerald-400 rounded-lg">
                             <Printer size={28} />
                         </div>
                         <div className="flex-1">
-                            <h3 className="font-semibold text-slate-100 text-sm">Direct Print / Save</h3>
-                            <p className="text-xs text-slate-400 mt-1">Opens standard OS system print dialog options directly.</p>
+                            <h3 className="font-semibold text-emerald-200 text-sm">Selectable Text PDF (Print / Save as PDF) ★</h3>
+                            <p className="text-xs text-slate-300 mt-1">
+                                আসল সিলেক্টেবল ও এডিটেবল টেক্সটসহ A4 PDF (ATS-friendly)। প্রিন্ট ডায়ালগে <strong>Save as PDF</strong> সিলেক্ট করুন, Margins: <strong>None</strong> ও <strong>Background graphics</strong> চালু রাখুন।
+                            </p>
                         </div>
-                        <ArrowRight size={16} className="text-slate-500" />
+                        <ArrowRight size={16} className="text-emerald-400" />
                     </div>
                 </div>
 
