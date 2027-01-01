@@ -23,18 +23,22 @@ const A4_WIDTH = 11906;
 const A4_HEIGHT = 16838;
 const SIDEBAR_WIDTH = 4050; // ~34% (matches 270px / 794px)
 const MAIN_WIDTH = A4_WIDTH - SIDEBAR_WIDTH; // 7856 twips (~66%)
+const SIDEBAR_INNER_WIDTH = SIDEBAR_WIDTH - 360 - 320; // 3370 twips
+const MAIN_INNER_WIDTH = MAIN_WIDTH - 460 - 460; // 6936 twips
+
+type DocBlock = Paragraph | Table;
 
 const NO_BORDERS = {
-    top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-    bottom: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-    left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-    right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+    top: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+    bottom: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+    left: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+    right: { style: BorderStyle.NONE, size: 0, color: 'auto' },
 };
 
 const NO_TABLE_BORDERS = {
     ...NO_BORDERS,
-    insideHorizontal: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-    insideVertical: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+    insideHorizontal: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+    insideVertical: { style: BorderStyle.NONE, size: 0, color: 'auto' },
 };
 
 function cleanHex(color: string | undefined, fallback: string): string {
@@ -56,6 +60,16 @@ function isLightHex(hex: string): boolean {
     return (0.299 * r + 0.587 * g + 0.114 * b) > 170;
 }
 
+function resolveWordFont(fontName?: string): string {
+    const f = (fontName || '').toLowerCase();
+    // Map Google web fonts that aren't installed locally in MS Word to clean sans-serif equivalents
+    // so Word doesn't fall back to Times New Roman (serif).
+    if (!f || f.includes('montserrat') || f.includes('inter') || f.includes('open sans') || f.includes('poppins') || f.includes('roboto') || f.includes('lato')) {
+        return 'Calibri';
+    }
+    return fontName!;
+}
+
 function isSectionVisible(data: CVData, key: string, defaultVisible = true): boolean {
     if (data.sectionVisibility && typeof data.sectionVisibility[key] === 'boolean') {
         return data.sectionVisibility[key];
@@ -64,12 +78,14 @@ function isSectionVisible(data: CVData, key: string, defaultVisible = true): boo
 }
 
 function formatResult(raw: string): string {
-    const trimmed = raw.trim();
-    if (!trimmed) return '';
-    return trimmed;
+    return raw.trim();
 }
 
-async function renderPhotoPngBytes(data: CVData, shape: 'circle' | 'rectangle' = 'circle'): Promise<Uint8Array | null> {
+async function renderPhotoPngBytes(
+    data: CVData,
+    shape: 'circle' | 'rectangle' = 'circle',
+    ringBgHex = 'FFFFFF'
+): Promise<Uint8Array | null> {
     if (!data.photo) return null;
     try {
         const img = new Image();
@@ -90,7 +106,10 @@ async function renderPhotoPngBytes(data: CVData, shape: 'circle' | 'rectangle' =
         const ctx = canvas.getContext('2d');
         if (!ctx) return null;
 
-        // Outer white border ring
+        // Paint corner background to match sidebarBg so no white box corners appear in Word
+        ctx.fillStyle = `#${ringBgHex}`;
+        ctx.fillRect(0, 0, size, size);
+
         const drawShape = (x: number, y: number, w: number, h: number, r: number) => {
             ctx.beginPath();
             if (shape === 'circle') {
@@ -101,6 +120,7 @@ async function renderPhotoPngBytes(data: CVData, shape: 'circle' | 'rectangle' =
             ctx.closePath();
         };
 
+        // White border ring
         drawShape(0, 0, size, size, 24);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
@@ -154,31 +174,88 @@ export async function exportCVToDocx(
     const lineHex = cleanHex(template.colors.accent, 'A0AEC0');
     const mutedSidebarHex = isLightHex(sidebarBgHex) ? '475569' : 'CBD5E1';
 
-    const bodyFont = template.fonts.body || 'Calibri';
-    const headingFont = template.fonts.heading || bodyFont;
+    const bodyFont = resolveWordFont(template.fonts.body);
+    const headingFont = resolveWordFont(template.fonts.heading);
     // Word font sizes are in half-points (20 = 10pt)
     const pt = (val: number) => Math.max(12, Math.round(val * 2));
     const basePt = Math.max(8.5, 9.5 + fontSizeModifier * 0.5);
     const headingPt = Math.max(10.5, 11.5 + fontSizeModifier * 0.5);
 
-    const sectionHeading = (title: string, colorHex: string, borderHex: string, spaceBefore = 220) =>
+    const spacer = (heightTwips = 160, bgHex?: string) =>
         new Paragraph({
-            spacing: { before: spaceBefore, after: 110 },
-            border: {
-                bottom: { style: BorderStyle.SINGLE, size: 6, space: 4, color: borderHex },
-            },
-            children: [
-                new TextRun({
-                    text: title.toUpperCase(),
-                    font: headingFont,
-                    bold: true,
-                    size: pt(headingPt),
-                    color: colorHex,
-                }),
-            ],
+            spacing: { before: 0, after: 0, line: heightTwips },
+            shading: bgHex ? { fill: bgHex, type: ShadingType.CLEAR, color: 'auto' } : undefined,
+            children: [new TextRun({ text: '', size: 2 })],
         });
 
-    const bulletLine = (text: string, colorHex: string, indentLeft = 180, sizeOffset = 0, boldPrefix?: string) => {
+    /**
+     * Renders a section heading with a crisp bottom rule using a borderless 1-cell
+     * table instead of Paragraph `<w:pBdr>`. Microsoft Word notoriously leaves white
+     * horizontal stripes around `<w:pBdr>` inside shaded table cells; putting the
+     * rule on a cell border eliminates those white gaps completely.
+     */
+    const sectionHeading = (
+        title: string,
+        colorHex: string,
+        borderHex: string,
+        bgHex: string,
+        widthTwips: number,
+        addTopGap = true
+    ): DocBlock[] => {
+        const blocks: DocBlock[] = [];
+        if (addTopGap) blocks.push(spacer(180, bgHex));
+        blocks.push(
+            new Table({
+                width: { size: widthTwips, type: WidthType.DXA },
+                layout: TableLayoutType.FIXED,
+                borders: NO_TABLE_BORDERS,
+                columnWidths: [widthTwips],
+                rows: [
+                    new TableRow({
+                        children: [
+                            new TableCell({
+                                width: { size: widthTwips, type: WidthType.DXA },
+                                shading: { fill: bgHex, type: ShadingType.CLEAR, color: 'auto' },
+                                margins: { top: 0, bottom: 55, left: 0, right: 0 },
+                                borders: {
+                                    top: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                    left: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                    right: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                    bottom: { style: BorderStyle.SINGLE, size: 6, color: borderHex },
+                                },
+                                children: [
+                                    new Paragraph({
+                                        spacing: { before: 0, after: 0 },
+                                        shading: { fill: bgHex, type: ShadingType.CLEAR, color: 'auto' },
+                                        children: [
+                                            new TextRun({
+                                                text: title.toUpperCase(),
+                                                font: headingFont,
+                                                bold: true,
+                                                size: pt(headingPt),
+                                                color: colorHex,
+                                            }),
+                                        ],
+                                    }),
+                                ],
+                            }),
+                        ],
+                    }),
+                ],
+            })
+        );
+        blocks.push(spacer(95, bgHex));
+        return blocks;
+    };
+
+    const bulletLine = (
+        text: string,
+        colorHex: string,
+        bgHex: string,
+        indentLeft = 180,
+        sizeOffset = 0,
+        boldPrefix?: string
+    ) => {
         const runs: TextRun[] = [
             new TextRun({ text: '•  ', font: bodyFont, size: pt(basePt + sizeOffset), color: colorHex, bold: true }),
         ];
@@ -189,8 +266,9 @@ export async function exportCVToDocx(
         }
         runs.push(new TextRun({ text, font: bodyFont, size: pt(basePt + sizeOffset), color: colorHex }));
         return new Paragraph({
-            spacing: { after: 55, line: 270 },
+            spacing: { before: 0, after: 55, line: 270 },
             indent: { left: indentLeft, hanging: 150 },
+            shading: { fill: bgHex, type: ShadingType.CLEAR, color: 'auto' },
             children: runs,
         });
     };
@@ -201,7 +279,8 @@ export async function exportCVToDocx(
         for (const edu of items) {
             out.push(
                 new Paragraph({
-                    spacing: { before: 100, after: 45 },
+                    spacing: { before: 90, after: 40 },
+                    shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                     children: [
                         new TextRun({
                             text: edu.degree || 'Qualification',
@@ -224,7 +303,7 @@ export async function exportCVToDocx(
             if (edu.passingYear) details.push(`Passing Year: ${edu.passingYear}`);
             if (edu.result) details.push(`Result: ${formatResult(edu.result)}`);
             for (const d of details) {
-                out.push(bulletLine(d, textHex));
+                out.push(bulletLine(d, textHex, mainBgHex));
             }
         }
         return out;
@@ -232,14 +311,15 @@ export async function exportCVToDocx(
 
     // ── PAGE 1 SIDEBAR ───────────────────────────────────────────
     const photoShape = template.elements.photo?.shape === 'rectangle' ? 'rectangle' : 'circle';
-    const photoBytes = await renderPhotoPngBytes(data, photoShape);
+    const photoBytes = await renderPhotoPngBytes(data, photoShape, sidebarBgHex);
 
-    const p1Sidebar: Paragraph[] = [];
+    const p1Sidebar: DocBlock[] = [];
     if (photoBytes) {
         p1Sidebar.push(
             new Paragraph({
                 alignment: AlignmentType.CENTER,
-                spacing: { before: 60, after: 180 },
+                spacing: { before: 60, after: 140 },
+                shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                 children: [
                     new ImageRun({
                         type: 'png',
@@ -261,11 +341,12 @@ export async function exportCVToDocx(
     ].filter(([, v]) => v && v.trim()) as Array<[string, string]>;
 
     if (contactEntries.length > 0) {
-        p1Sidebar.push(sectionHeading('CONTACT', sidebarTextHex, sidebarLineHex, photoBytes ? 80 : 40));
+        p1Sidebar.push(...sectionHeading('CONTACT', sidebarTextHex, sidebarLineHex, sidebarBgHex, SIDEBAR_INNER_WIDTH, Boolean(photoBytes)));
         for (const [label, value] of contactEntries) {
             p1Sidebar.push(
                 new Paragraph({
-                    spacing: { after: 75, line: 260 },
+                    spacing: { before: 0, after: 75, line: 260 },
+                    shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                     children: [
                         new TextRun({ text: `${label}: `, font: bodyFont, bold: true, size: pt(basePt - 0.3), color: sidebarTextHex }),
                         new TextRun({ text: value.trim(), font: bodyFont, size: pt(basePt - 0.3), color: sidebarTextHex }),
@@ -276,30 +357,28 @@ export async function exportCVToDocx(
     }
 
     if (data.computerSkills.length > 0) {
-        p1Sidebar.push(sectionHeading('COMPUTER SKILLS', sidebarTextHex, sidebarLineHex));
+        p1Sidebar.push(...sectionHeading('COMPUTER SKILLS', sidebarTextHex, sidebarLineHex, sidebarBgHex, SIDEBAR_INNER_WIDTH, true));
         for (const skill of data.computerSkills) {
-            if (skill.name?.trim()) p1Sidebar.push(bulletLine(skill.name.trim(), sidebarTextHex, 160));
+            if (skill.name?.trim()) p1Sidebar.push(bulletLine(skill.name.trim(), sidebarTextHex, sidebarBgHex, 160));
         }
     }
 
     if (data.technicalSkills.length > 0) {
-        p1Sidebar.push(sectionHeading('KEY SKILLS', sidebarTextHex, sidebarLineHex));
+        p1Sidebar.push(...sectionHeading('KEY SKILLS', sidebarTextHex, sidebarLineHex, sidebarBgHex, SIDEBAR_INNER_WIDTH, true));
         for (const skill of data.technicalSkills) {
-            if (skill.name?.trim()) p1Sidebar.push(bulletLine(skill.name.trim(), sidebarTextHex, 160));
+            if (skill.name?.trim()) p1Sidebar.push(bulletLine(skill.name.trim(), sidebarTextHex, sidebarBgHex, 160));
         }
     }
 
     if (p1Sidebar.length === 0) {
-        p1Sidebar.push(new Paragraph({ text: '' }));
+        p1Sidebar.push(spacer(100, sidebarBgHex));
     }
 
     // ── PAGE 1 MAIN ──────────────────────────────────────────────
-    const p1Main: Paragraph[] = [
+    const nameBlockChildren: Paragraph[] = [
         new Paragraph({
-            spacing: { before: 40, after: data.personal.profession?.trim() ? 40 : 120 },
-            border: data.personal.profession?.trim()
-                ? undefined
-                : { bottom: { style: BorderStyle.SINGLE, size: 18, space: 10, color: primaryHex } },
+            spacing: { before: 0, after: data.personal.profession?.trim() ? 30 : 0 },
+            shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
             children: [
                 new TextRun({
                     text: (data.personal.name || 'YOUR NAME').toUpperCase(),
@@ -313,10 +392,10 @@ export async function exportCVToDocx(
     ];
 
     if (data.personal.profession?.trim()) {
-        p1Main.push(
+        nameBlockChildren.push(
             new Paragraph({
-                spacing: { after: 120 },
-                border: { bottom: { style: BorderStyle.SINGLE, size: 18, space: 10, color: primaryHex } },
+                spacing: { before: 0, after: 0 },
+                shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                 children: [
                     new TextRun({
                         text: data.personal.profession.trim(),
@@ -329,12 +408,40 @@ export async function exportCVToDocx(
         );
     }
 
+    const p1Main: DocBlock[] = [
+        new Table({
+            width: { size: MAIN_INNER_WIDTH, type: WidthType.DXA },
+            layout: TableLayoutType.FIXED,
+            borders: NO_TABLE_BORDERS,
+            columnWidths: [MAIN_INNER_WIDTH],
+            rows: [
+                new TableRow({
+                    children: [
+                        new TableCell({
+                            width: { size: MAIN_INNER_WIDTH, type: WidthType.DXA },
+                            shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
+                            margins: { top: 40, bottom: 130, left: 0, right: 0 },
+                            borders: {
+                                top: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                left: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                right: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                bottom: { style: BorderStyle.SINGLE, size: 18, color: primaryHex },
+                            },
+                            children: nameBlockChildren,
+                        }),
+                    ],
+                }),
+            ],
+        }),
+    ];
+
     if (data.careerObjective?.trim()) {
-        p1Main.push(sectionHeading('CAREER SUMMARY', primaryHex, lineHex, 140));
+        p1Main.push(...sectionHeading('CAREER SUMMARY', primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, true));
         p1Main.push(
             new Paragraph({
                 alignment: AlignmentType.JUSTIFIED,
-                spacing: { after: 100, line: 280 },
+                spacing: { before: 0, after: 80, line: 280 },
+                shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                 children: [
                     new TextRun({ text: data.careerObjective.trim(), font: bodyFont, size: pt(basePt), color: textHex }),
                 ],
@@ -343,11 +450,12 @@ export async function exportCVToDocx(
     }
 
     if (isSectionVisible(data, 'experience', true) && data.experience.length > 0) {
-        p1Main.push(sectionHeading('WORK EXPERIENCE', primaryHex, lineHex));
+        p1Main.push(...sectionHeading('WORK EXPERIENCE', primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, true));
         for (const exp of data.experience) {
             p1Main.push(
                 new Paragraph({
                     spacing: { before: 80, after: 25 },
+                    shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                     children: [
                         new TextRun({ text: exp.title || 'Position', font: headingFont, bold: true, size: pt(basePt + 0.8), color: textHex }),
                     ],
@@ -356,7 +464,8 @@ export async function exportCVToDocx(
             if (exp.company) {
                 p1Main.push(
                     new Paragraph({
-                        spacing: { after: 20 },
+                        spacing: { before: 0, after: 20 },
+                        shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                         children: [new TextRun({ text: exp.company, font: bodyFont, size: pt(basePt), color: textHex })],
                     })
                 );
@@ -364,7 +473,8 @@ export async function exportCVToDocx(
             if (exp.duration) {
                 p1Main.push(
                     new Paragraph({
-                        spacing: { after: 55 },
+                        spacing: { before: 0, after: 55 },
+                        shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                         children: [new TextRun({ text: `Duration: ${exp.duration}`, font: bodyFont, size: pt(basePt - 0.5), color: '475569' })],
                     })
                 );
@@ -372,12 +482,13 @@ export async function exportCVToDocx(
             if (exp.responsibilities.length > 0) {
                 p1Main.push(
                     new Paragraph({
-                        spacing: { after: 40 },
+                        spacing: { before: 0, after: 40 },
+                        shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                         children: [new TextRun({ text: 'Responsibilities:', font: bodyFont, bold: true, size: pt(basePt - 0.3), color: textHex })],
                     })
                 );
                 for (const resp of exp.responsibilities) {
-                    if (resp?.trim()) p1Main.push(bulletLine(resp.trim(), textHex));
+                    if (resp?.trim()) p1Main.push(bulletLine(resp.trim(), textHex, mainBgHex));
                 }
             }
         }
@@ -385,11 +496,11 @@ export async function exportCVToDocx(
 
     if (template.educationPage !== 2 && data.education.length > 0) {
         const eduSlice = template.educationPage === 'split' ? data.education.slice(0, 1) : data.education;
-        p1Main.push(sectionHeading('EDUCATIONAL QUALIFICATIONS', primaryHex, lineHex));
+        p1Main.push(...sectionHeading('EDUCATIONAL QUALIFICATIONS', primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, true));
         p1Main.push(...renderEduBlocks(eduSlice));
     }
 
-    const buildPageTable = (sidebarChildren: Paragraph[], mainChildren: Paragraph[]) =>
+    const buildPageTable = (sidebarChildren: DocBlock[], mainChildren: DocBlock[]) =>
         new Table({
             width: { size: A4_WIDTH, type: WidthType.DXA },
             layout: TableLayoutType.FIXED,
@@ -421,7 +532,7 @@ export async function exportCVToDocx(
             ],
         });
 
-    const sections: Array<{ properties: Record<string, unknown>; children: Array<Table | Paragraph> }> = [
+    const sections: Array<{ properties: Record<string, unknown>; children: DocBlock[] }> = [
         {
             properties: {
                 page: {
@@ -435,19 +546,20 @@ export async function exportCVToDocx(
 
     // ── PAGE 2 (if 2-page mode) ──────────────────────────────────
     if (pagesCount === 2) {
-        const p2Sidebar: Paragraph[] = [];
+        const p2Sidebar: DocBlock[] = [];
 
         if (data.languages.length > 0) {
-            p2Sidebar.push(sectionHeading('LANGUAGE SKILLS', sidebarTextHex, sidebarLineHex, 40));
+            p2Sidebar.push(...sectionHeading('LANGUAGE SKILLS', sidebarTextHex, sidebarLineHex, sidebarBgHex, SIDEBAR_INNER_WIDTH, false));
             for (const lang of data.languages) {
                 const label = lang.proficiency ? `${lang.name} — ${lang.proficiency}` : lang.name;
-                p2Sidebar.push(bulletLine(label, sidebarTextHex, 160));
+                p2Sidebar.push(bulletLine(label, sidebarTextHex, sidebarBgHex, 160));
                 const skills = [lang.reading && 'Reading', lang.writing && 'Writing', lang.speaking && 'Speaking'].filter(Boolean).join(', ');
                 if (skills) {
                     p2Sidebar.push(
                         new Paragraph({
                             indent: { left: 200 },
-                            spacing: { after: 65 },
+                            spacing: { before: 0, after: 65 },
+                            shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             children: [
                                 new TextRun({ text: `(${skills})`, font: bodyFont, size: pt(basePt - 1.2), color: mutedSidebarHex }),
                             ],
@@ -458,20 +570,21 @@ export async function exportCVToDocx(
         }
 
         if (isSectionVisible(data, 'hobbies', true) && data.hobbies.length > 0) {
-            p2Sidebar.push(sectionHeading('HOBBIES', sidebarTextHex, sidebarLineHex));
+            p2Sidebar.push(...sectionHeading('HOBBIES', sidebarTextHex, sidebarLineHex, sidebarBgHex, SIDEBAR_INNER_WIDTH, p2Sidebar.length > 0));
             for (const hobby of data.hobbies) {
-                if (hobby?.trim()) p2Sidebar.push(bulletLine(hobby.trim(), sidebarTextHex, 160));
+                if (hobby?.trim()) p2Sidebar.push(bulletLine(hobby.trim(), sidebarTextHex, sidebarBgHex, 160));
             }
         }
 
         if (isSectionVisible(data, 'trainings', true) && data.trainings && data.trainings.length > 0) {
-            p2Sidebar.push(sectionHeading('TRAININGS & CERTIFICATIONS', sidebarTextHex, sidebarLineHex));
+            p2Sidebar.push(...sectionHeading('TRAININGS & CERTIFICATIONS', sidebarTextHex, sidebarLineHex, sidebarBgHex, SIDEBAR_INNER_WIDTH, p2Sidebar.length > 0));
             for (const tr of data.trainings) {
                 if (tr.name) {
                     p2Sidebar.push(
                         new Paragraph({
-                            spacing: { after: 30 },
+                            spacing: { before: 0, after: 30 },
                             indent: { left: 160, hanging: 140 },
+                            shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             children: [
                                 new TextRun({ text: '•  ', font: bodyFont, size: pt(basePt), color: sidebarTextHex, bold: true }),
                                 new TextRun({ text: tr.name, font: bodyFont, size: pt(basePt), color: sidebarTextHex, bold: true }),
@@ -484,7 +597,8 @@ export async function exportCVToDocx(
                     p2Sidebar.push(
                         new Paragraph({
                             indent: { left: 200 },
-                            spacing: { after: 75 },
+                            spacing: { before: 0, after: 75 },
+                            shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             children: [new TextRun({ text: meta, font: bodyFont, size: pt(basePt - 1), color: mutedSidebarHex })],
                         })
                     );
@@ -493,15 +607,16 @@ export async function exportCVToDocx(
         }
 
         if (isSectionVisible(data, 'certificates', false) && data.certificates && data.certificates.length > 0) {
-            p2Sidebar.push(sectionHeading('CERTIFICATES', sidebarTextHex, sidebarLineHex));
+            p2Sidebar.push(...sectionHeading('CERTIFICATES', sidebarTextHex, sidebarLineHex, sidebarBgHex, SIDEBAR_INNER_WIDTH, p2Sidebar.length > 0));
             for (const cert of data.certificates) {
-                if (cert.name) p2Sidebar.push(bulletLine(cert.name, sidebarTextHex, 160));
+                if (cert.name) p2Sidebar.push(bulletLine(cert.name, sidebarTextHex, sidebarBgHex, 160));
                 const meta = [cert.issuer, cert.date].filter(Boolean).join(' · ');
                 if (meta) {
                     p2Sidebar.push(
                         new Paragraph({
                             indent: { left: 200 },
-                            spacing: { after: 75 },
+                            spacing: { before: 0, after: 75 },
+                            shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             children: [new TextRun({ text: meta, font: bodyFont, size: pt(basePt - 1), color: mutedSidebarHex })],
                         })
                     );
@@ -509,41 +624,68 @@ export async function exportCVToDocx(
             }
         }
 
-        // Signature block near bottom
+        // Signature block (uses table top border instead of Paragraph <w:pBdr> to avoid white gaps)
         p2Sidebar.push(
-            new Paragraph({
-                spacing: { before: 1200, after: 55 },
-                border: { top: { style: BorderStyle.SINGLE, size: 12, space: 6, color: sidebarTextHex } },
-                children: [
-                    new TextRun({
-                        text: 'SIGNATURE',
-                        font: headingFont,
-                        bold: true,
-                        size: pt(basePt + 1.2),
-                        color: sidebarTextHex,
-                    }),
-                ],
-            }),
-            new Paragraph({
-                spacing: { after: 60 },
-                children: [
-                    new TextRun({
-                        text: (data.personal.name || '').toUpperCase(),
-                        font: bodyFont,
-                        bold: true,
-                        size: pt(basePt + 0.5),
-                        color: sidebarTextHex,
+            spacer(1100, sidebarBgHex),
+            new Table({
+                width: { size: SIDEBAR_INNER_WIDTH, type: WidthType.DXA },
+                layout: TableLayoutType.FIXED,
+                borders: NO_TABLE_BORDERS,
+                columnWidths: [SIDEBAR_INNER_WIDTH],
+                rows: [
+                    new TableRow({
+                        children: [
+                            new TableCell({
+                                width: { size: SIDEBAR_INNER_WIDTH, type: WidthType.DXA },
+                                shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
+                                margins: { top: 80, bottom: 0, left: 0, right: 0 },
+                                borders: {
+                                    top: { style: BorderStyle.SINGLE, size: 12, color: sidebarTextHex },
+                                    left: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                    right: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                    bottom: { style: BorderStyle.NONE, size: 0, color: 'auto' },
+                                },
+                                children: [
+                                    new Paragraph({
+                                        spacing: { before: 0, after: 55 },
+                                        shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
+                                        children: [
+                                            new TextRun({
+                                                text: 'SIGNATURE',
+                                                font: headingFont,
+                                                bold: true,
+                                                size: pt(basePt + 1.2),
+                                                color: sidebarTextHex,
+                                            }),
+                                        ],
+                                    }),
+                                    new Paragraph({
+                                        spacing: { before: 0, after: 40 },
+                                        shading: { fill: sidebarBgHex, type: ShadingType.CLEAR, color: 'auto' },
+                                        children: [
+                                            new TextRun({
+                                                text: (data.personal.name || '').toUpperCase(),
+                                                font: bodyFont,
+                                                bold: true,
+                                                size: pt(basePt + 0.5),
+                                                color: sidebarTextHex,
+                                            }),
+                                        ],
+                                    }),
+                                ],
+                            }),
+                        ],
                     }),
                 ],
             })
         );
 
-        const p2Main: Paragraph[] = [];
+        const p2Main: DocBlock[] = [];
 
         if ((template.educationPage === 2 && data.education.length > 0) || (template.educationPage === 'split' && data.education.length > 1)) {
             const title = template.educationPage === 'split' ? 'EDUCATIONAL QUALIFICATIONS (CONT.)' : 'EDUCATIONAL QUALIFICATIONS';
             const slice = template.educationPage === 'split' ? data.education.slice(1) : data.education;
-            p2Main.push(sectionHeading(title, primaryHex, lineHex, 40));
+            p2Main.push(...sectionHeading(title, primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, false));
             p2Main.push(...renderEduBlocks(slice));
         }
 
@@ -562,25 +704,26 @@ export async function exportCVToDocx(
         ].filter(([, val]) => val && val.trim()) as Array<[string, string]>;
 
         if (infoItems.length > 0 || data.personal.permanentAddress?.trim()) {
-            p2Main.push(sectionHeading('PERSONAL INFORMATION', primaryHex, lineHex, p2Main.length === 0 ? 40 : 220));
+            p2Main.push(...sectionHeading('PERSONAL INFORMATION', primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, p2Main.length > 0));
             for (const [label, value] of infoItems) {
-                p2Main.push(bulletLine(value.trim(), textHex, 180, 0, `${label}: `));
+                p2Main.push(bulletLine(value.trim(), textHex, mainBgHex, 180, 0, `${label}: `));
             }
             if (data.personal.permanentAddress?.trim()) {
-                p2Main.push(bulletLine('', textHex, 180, 0, 'Permanent Address:'));
+                p2Main.push(bulletLine('', textHex, mainBgHex, 180, 0, 'Permanent Address:'));
                 for (const part of data.personal.permanentAddress.split(',')) {
                     const clean = part.trim();
-                    if (clean) p2Main.push(bulletLine(clean, textHex, 420));
+                    if (clean) p2Main.push(bulletLine(clean, textHex, mainBgHex, 420));
                 }
             }
         }
 
         if (isSectionVisible(data, 'projects', false) && data.projects.length > 0) {
-            p2Main.push(sectionHeading('PROJECTS', primaryHex, lineHex));
+            p2Main.push(...sectionHeading('PROJECTS', primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, p2Main.length > 0));
             for (const proj of data.projects) {
                 p2Main.push(
                     new Paragraph({
                         spacing: { before: 70, after: 30 },
+                        shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                         children: [new TextRun({ text: proj.name, font: headingFont, bold: true, size: pt(basePt + 0.6), color: textHex })],
                     })
                 );
@@ -588,7 +731,8 @@ export async function exportCVToDocx(
                     p2Main.push(
                         new Paragraph({
                             alignment: AlignmentType.JUSTIFIED,
-                            spacing: { after: 70, line: 270 },
+                            spacing: { before: 0, after: 70, line: 270 },
+                            shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             children: [new TextRun({ text: proj.description, font: bodyFont, size: pt(basePt), color: textHex })],
                         })
                     );
@@ -597,11 +741,12 @@ export async function exportCVToDocx(
         }
 
         if (isSectionVisible(data, 'volunteering', false) && data.volunteering && data.volunteering.length > 0) {
-            p2Main.push(sectionHeading('VOLUNTEERING & ACTIVITIES', primaryHex, lineHex));
+            p2Main.push(...sectionHeading('VOLUNTEERING & ACTIVITIES', primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, p2Main.length > 0));
             for (const vol of data.volunteering) {
                 p2Main.push(
                     new Paragraph({
                         spacing: { before: 70, after: 20 },
+                        shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                         children: [new TextRun({ text: vol.role, font: headingFont, bold: true, size: pt(basePt + 0.6), color: textHex })],
                     })
                 );
@@ -609,7 +754,8 @@ export async function exportCVToDocx(
                 if (orgLine) {
                     p2Main.push(
                         new Paragraph({
-                            spacing: { after: 30 },
+                            spacing: { before: 0, after: 30 },
+                            shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             children: [new TextRun({ text: orgLine, font: bodyFont, size: pt(basePt - 0.3), color: '475569' })],
                         })
                     );
@@ -618,7 +764,8 @@ export async function exportCVToDocx(
                     p2Main.push(
                         new Paragraph({
                             alignment: AlignmentType.JUSTIFIED,
-                            spacing: { after: 70, line: 270 },
+                            spacing: { before: 0, after: 70, line: 270 },
+                            shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                             children: [new TextRun({ text: vol.description, font: bodyFont, size: pt(basePt), color: textHex })],
                         })
                     );
@@ -627,34 +774,36 @@ export async function exportCVToDocx(
         }
 
         if (isSectionVisible(data, 'references', false) && data.references && data.references.length > 0) {
-            p2Main.push(sectionHeading('REFERENCES', primaryHex, lineHex));
+            p2Main.push(...sectionHeading('REFERENCES', primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, p2Main.length > 0));
             for (const ref of data.references) {
                 p2Main.push(
                     new Paragraph({
                         spacing: { before: 70, after: 20 },
+                        shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                         children: [new TextRun({ text: ref.name, font: headingFont, bold: true, size: pt(basePt + 0.6), color: textHex })],
                     })
                 );
-                if (ref.designation) p2Main.push(new Paragraph({ spacing: { after: 15 }, children: [new TextRun({ text: ref.designation, font: bodyFont, size: pt(basePt), color: textHex })] }));
-                if (ref.organization) p2Main.push(new Paragraph({ spacing: { after: 15 }, children: [new TextRun({ text: ref.organization, font: bodyFont, size: pt(basePt), color: textHex })] }));
+                if (ref.designation) p2Main.push(new Paragraph({ spacing: { before: 0, after: 15 }, shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' }, children: [new TextRun({ text: ref.designation, font: bodyFont, size: pt(basePt), color: textHex })] }));
+                if (ref.organization) p2Main.push(new Paragraph({ spacing: { before: 0, after: 15 }, shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' }, children: [new TextRun({ text: ref.organization, font: bodyFont, size: pt(basePt), color: textHex })] }));
                 const contact = [ref.phone && `Phone: ${ref.phone}`, ref.email && `Email: ${ref.email}`].filter(Boolean).join(' | ');
-                if (contact) p2Main.push(new Paragraph({ spacing: { after: 65 }, children: [new TextRun({ text: contact, font: bodyFont, size: pt(basePt - 0.5), color: '475569' })] }));
+                if (contact) p2Main.push(new Paragraph({ spacing: { before: 0, after: 65 }, shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' }, children: [new TextRun({ text: contact, font: bodyFont, size: pt(basePt - 0.5), color: '475569' })] }));
             }
         }
 
         if (isSectionVisible(data, 'declaration', true) && data.declaration?.trim()) {
-            p2Main.push(sectionHeading('DECLARATION', primaryHex, lineHex));
+            p2Main.push(...sectionHeading('DECLARATION', primaryHex, lineHex, mainBgHex, MAIN_INNER_WIDTH, p2Main.length > 0));
             p2Main.push(
                 new Paragraph({
                     alignment: AlignmentType.JUSTIFIED,
-                    spacing: { after: 80, line: 280 },
+                    spacing: { before: 0, after: 80, line: 280 },
+                    shading: { fill: mainBgHex, type: ShadingType.CLEAR, color: 'auto' },
                     children: [new TextRun({ text: data.declaration.trim(), font: bodyFont, size: pt(basePt), color: textHex })],
                 })
             );
         }
 
         if (p2Main.length === 0) {
-            p2Main.push(new Paragraph({ text: '' }));
+            p2Main.push(spacer(100, mainBgHex));
         }
 
         sections.push({
